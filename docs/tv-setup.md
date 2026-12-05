@@ -52,7 +52,29 @@ on the TV.
 
 ## When the TV does not answer
 
-The page says "the TV does not answer ADB". The usual reasons: the TV is fully off or asleep
-deeply, ADB debugging was switched off (a system update can do that), the key was revoked
-(*Developer options -> Revoke USB debugging authorisations*), or the TV has a new address.
-**Verify TV** on Settings tells which step fails.
+tvcast names the cause where adb's answer tells it, and shows it as a box with the steps and a
+link to Settings on the page where the button was pressed (the media page, Live, the remote, the
+error page); the now line shows its title and leads to the remote page. **Verify TV** on Settings
+uses the same words. Standby is not a failure: a TV in standby still answers ADB.
+
+| The page says | adb answered | What to do |
+|---|---|---|
+| The TV does not answer | `No route to host`, `Connection timed out`, or nothing within tvcast's time limit | Is the TV switched on (not off at the mains), on the same network, and its address in Settings still right? A fixed address in the router keeps it right. |
+| ADB debugging is off on the TV | `Connection refused` | *Developer options -> ADB debugging*: **On**. A system update can switch it off and hide the developer options again: *About*, the device name, OK seven times. |
+| The TV has not accepted tvcast's key | `failed to authenticate`, `device unauthorized` | Accept "Allow USB debugging?" on the TV (tick *Always allow*). No prompt? **Verify TV** drops the connection, so pressing it again makes the TV ask again. A key revoked on the TV (*Revoke USB debugging authorisations*) shows like this too. |
+| The connection to the TV hangs | `device offline` | tvcast reconnects once by itself (adb's state on the tvcast machine, nothing on the TV) and tries once more; only if that fails too does the page say so. Switching the TV off and on ends it. |
+| VLC is not installed on the TV | `Activity class ... does not exist` | Install VLC from the app store and open it once, or check *VLC's player* in Settings. |
+| adb does not run on the tvcast machine | `executable file not found`, `no such file` | Install Android's platform tools, or give adb's full path in Settings. |
+
+Any other answer is shown as adb's own line.
+
+**VLC was started but never played it.** When VLC does not show the title within a minute, the
+remote page and the now line say why, from what the relay saw of the stream, until the next play:
+
+- **the TV did not fetch the stream**: `public_url` is wrong, or the TV cannot reach the tvcast
+  machine (another network, a firewall);
+- **the stream was asked for from another address**: the TV has a new address, so the relay
+  (which serves only the TV's address) refused it; correct it in Settings;
+- **VLC got the stream but did not play it**: the TV's screen shows VLC's own message.
+
+tvcast never wakes, restarts or retries anything by itself beyond the one reconnect above.

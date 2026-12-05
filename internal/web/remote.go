@@ -35,7 +35,7 @@ func (s *Server) key(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		redirect(w, "remote?error="+url.QueryEscape(sentence(err)))
+		redirect(w, withError("remote", err))
 		return
 	}
 	back := "remote"
@@ -60,7 +60,7 @@ func (s *Server) volume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		redirect(w, "remote?error="+url.QueryEscape(sentence(err)))
+		redirect(w, withError("remote", err))
 		return
 	}
 	redirect(w, "remote")
@@ -77,13 +77,23 @@ type now struct {
 	Sub      string // "EN": the subtitle shown
 	SubNote  string // "no English subtitle": one was asked for and is not shown
 	Live     bool   // a live channel: "Live" instead of a position
+	Unplayed string // the last play VLC never showed: why, in a few words
+
+	problem *tv.Problem // the TV's or the last play's, for the remote page's box
 }
 
 func (s *Server) readNow(r *http.Request) *now {
 	st, err := s.TV.State(r.Context())
 	n := &now{State: st}
-	if err != nil {
+	if p, ok := tv.Explain(err); ok {
+		n.Err, n.problem = "TV: "+p.Title, p
+	} else if err != nil {
 		n.Err = "The TV does not answer."
+	}
+	if err == nil && !st.DryRun {
+		if p := s.lastUnplayed(st); p != nil {
+			n.Unplayed, n.problem = p.Title, p
+		}
 	}
 	if ss, ok := s.Sessions.Status(); ok && st.Active() && st.Title == ss.Sent {
 		n.Media, n.Length, n.Live = ss.Media, ss.Length, ss.Live
@@ -114,7 +124,11 @@ func (s *Server) now(w http.ResponseWriter, r *http.Request) {
 // remote is the remote page. It links back to the media page it was opened from (?id=, the
 // strip's ⋯ carries it), else to the session's.
 func (s *Server) remote(w http.ResponseWriter, r *http.Request) {
-	v := view{Title: "Remote", Remote: true, Now: s.readNow(r), Error: r.URL.Query().Get("error"), Notice: r.URL.Query().Get("note")}
+	q := r.URL.Query()
+	v := view{Title: "Remote", Remote: true, Now: s.readNow(r), Error: q.Get("error"), Notice: q.Get("note"), Problem: problemFrom(q)}
+	if v.Problem == nil {
+		v.Problem = v.Now.problem
+	}
 	ss, ok := s.Sessions.Status()
 	if ok && ss.Live {
 		v.BackLive = true

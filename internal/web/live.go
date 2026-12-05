@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -43,6 +42,7 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 	if e := q.Get("error"); e != "" {
 		v.Error = e
 	}
+	v.Problem = problemFrom(q)
 	s.render(w, "live", http.StatusOK, v)
 }
 
@@ -55,7 +55,7 @@ func (s *Server) playLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Player.PlayLive(r.Context(), c.Channels[i]); err != nil {
-		redirect(w, "live?error="+url.QueryEscape(err.Error()))
+		redirect(w, withError("live", err))
 		return
 	}
 	redirect(w, "live?playing="+strconv.Itoa(i))

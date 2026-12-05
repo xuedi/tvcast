@@ -45,7 +45,7 @@
 {{define "confirm"}}<p class="error">This changes the TV or the FileFin server while something plays: saving stops the play on the TV.</p>
 <div class="actions"><button name="confirm" value="1" class="stopb">Save and stop the play</button></div>{{end}}
 
-{{define "tvbox"}}{{$s := .Set}}<fieldset class="box">
+{{define "tvbox"}}{{$s := .Set}}<fieldset class="box" id="tv">
   <legend>TV</legend>
   <label class="field"><span class="lab">TV address</span>
     <input class="in" name="tv" value="{{$s.Form.TV}}" placeholder="192.168.1.50:5555" autocomplete="off" spellcheck="false" inputmode="url">

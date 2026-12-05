@@ -44,6 +44,9 @@ func fakeRun(calls *[]call, answers ...string) Runner {
 		*calls = append(*calls, call{append([]string{name}, args...)})
 		a := answers[0]
 		answers = answers[1:]
+		if out, ok := strings.CutPrefix(a, "ERR:"); ok { // adb's exit status 1
+			return []byte(out), errors.New("exit status 1")
+		}
 		return []byte(a), nil
 	}
 }
@@ -70,12 +73,18 @@ func TestErrors(t *testing.T) {
 	tv := &TV{ADB: "adb", Addr: "tv:5555", Log: slog.New(slog.DiscardHandler),
 		Run: fakeRun(&calls, "failed to connect to 'tv:5555': Connection refused")}
 	err := tv.Stop(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "does not answer ADB") {
+	if p, ok := Explain(err); !ok || p.Cause != ADBOff || !strings.Contains(err.Error(), "Connection refused") {
 		t.Fatalf("got %v", err)
 	}
 	tv.Run = fakeRun(&calls, "connected to tv:5555", "Starting: Intent\nError: Activity class does not exist.")
 	if err := tv.Play(context.Background(), "u", "m", "", 0, ""); err == nil || !strings.Contains(err.Error(), "Activity class does not exist") {
 		t.Fatalf("got %v", err)
+	}
+	tv.Run = fakeRun(&calls, "connected to tv:5555", "Starting: Intent\nError: Activity not started, unknown error code -91")
+	if err := tv.Play(context.Background(), "u", "m", "", 0, ""); err == nil || !strings.Contains(err.Error(), "Activity not started") {
+		t.Fatalf("got %v", err)
+	} else if _, ok := Explain(err); ok {
+		t.Errorf("an unknown refusal named a cause: %v", err)
 	}
 }
 

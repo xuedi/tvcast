@@ -5,7 +5,9 @@
 // 10 s, every 2 s in the last minute of a file whose length is known. It never sends a key or an
 // intent. What it knows about an end, measured with VLC 3.7.1 on Fire OS 8: a natural end, MEDIA_STOP and BACK all leave VLC at "state=1, position=0", but that state's
 // updated stamp says when it stopped, so the last snapshot carried forward to it is where it
-// stopped (tv.EndPosition). A natural end is an end position at the file's length, or, for a
+// stopped (tv.EndPosition). A play VLC never shows ends as NeverStarted, with what the relay saw
+// of its stream (Unplayed): nothing fetched, fetched from another address, or fetched and not
+// played. A natural end is an end position at the file's length, or, for a
 // direct file without a known length, the relay having served it to its last byte.
 //
 // A subtitle switch (Switch) is not a new session: VLC is sent the same file on a new ticket at
@@ -93,9 +95,16 @@ const (
 // Status is what the page shows: the session being followed, or the last one.
 type Status struct {
 	Session
-	Length  int64 // ms, the best known; 0 = not known
-	Running bool  // still followed; false = the last one, ended
-	End     End   // how it ended, when not running
+	Length   int64     // ms, the best known; 0 = not known
+	Running  bool      // still followed; false = the last one, ended
+	End      End       // how it ended, when not running
+	Unplayed *Unplayed // why, when it ended as NeverStarted
+}
+
+// Unplayed is what the relay saw of a play VLC never showed: the reason it did not start.
+type Unplayed struct {
+	Fetched     bool   // the TV asked for the stream: VLC got it and did not play it
+	RefusedFrom string // the stream was asked for from this address, not the TV's
 }
 
 type Manager struct {
@@ -148,6 +157,8 @@ type watch struct {
 	reports  int
 	length   int64 // ms, the best known
 	eof      bool  // the relay served the file to its last byte, at the last look
+	fetched  bool  // the TV asked the relay for the stream, at the last look
+	refused  string
 }
 
 func (m *Manager) clock() time.Time {
@@ -345,7 +356,7 @@ func (m *Manager) look(w *watch) {
 			}
 			m.mu.Unlock()
 		}
-		w.eof = info.EOF
+		w.eof, w.fetched, w.refused = info.EOF, info.Fetched, info.RefusedFrom
 	}
 }
 
@@ -415,6 +426,11 @@ func (m *Manager) finish(w *watch, how End, pos int64) {
 		}
 	}
 	short := w.seen && w.played < MinPlay && !w.s.Live
+	var unplayed *Unplayed
+	if how == NeverStarted {
+		unplayed = &Unplayed{Fetched: w.fetched, RefusedFrom: w.refused}
+		m.Log.Warn("session: VLC did not play it", "title", w.s.Sent, "fetched", w.fetched, "refused_from", w.refused)
+	}
 	m.Log.Info("session: end", "media", w.s.Media, "title", w.s.Sent, "how", string(how),
 		"position", clock(pos), "length", clock(w.length), "played", w.played.Round(time.Second).String(),
 		"reports", w.reports, "too_short", short)
@@ -428,7 +444,7 @@ func (m *Manager) finish(w *watch, how End, pos int64) {
 	}
 	s := w.s
 	if m.last.Ticket == s.Ticket {
-		m.last.Running, m.last.End, m.last.Length = false, how, w.length
+		m.last.Running, m.last.End, m.last.Length, m.last.Unplayed = false, how, w.length, unplayed
 	}
 	m.mu.Unlock()
 

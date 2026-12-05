@@ -51,6 +51,8 @@ fake TV, fake tickets and sessions.
    --el position <ms>` (and `--es subtitles_location '<path>'`). Every argument is single-quoted:
    `adb shell` hands the TV's shell one line, which splits it again. `adb connect` runs before
    every action; it is cheap when connected and brings the TV back after a restart of either side.
+   When the TV does not do it, the error is a `tv.Problem` where adb's answer names the cause
+   (below).
 4. **VLC fetches the URL from the relay**, which adds the token and streams FileFin's answer
    through.
 5. **The session** reads VLC's state every 10 s (every 2 s in the last minute of a known length),
@@ -72,7 +74,9 @@ passes (no poster, no other file, no `..`).
   once a second for up to 30 s, because VLC gives up where FileFin's own clients retry. VLC probes
   past the end of a file and gets 416: routine.
 - **What it notes for the session**, without reading the media: an HLS file's length (the sum of
-  the playlist's `#EXTINF`), and whether a direct file was last read through to its last byte.
+  the playlist's `#EXTINF`), whether a direct file was last read through to its last byte,
+  whether the TV asked for the stream at all, and the last other address that asked for it and
+  was refused (logged once per ticket and address).
 - **Live tickets**: see [live-channels.md](live-channels.md).
 
 ## Sessions: progress and the end
@@ -97,9 +101,31 @@ Reported like FileFin's own player, `POST /api/media/{id}/progress` with
 - **The length** comes only from FileFin: the HLS playlist, or a film's technical duration.
   Without one a report carries `duration: 0`, which moves FileFin's pointer but marks a file
   watched only through `ended`.
+- **Never started**: VLC did not show the title within a minute. The session keeps why, from
+  the relay's notes (`session.Unplayed`): nothing fetched, fetched from another address than the
+  TV's, or fetched and not played. The remote page and the now line show it until the next play.
 - **Autoplay**: after an `ended` (never a Stop) the session manager calls `player.Autoplay`, which
   starts the next file in FileFin's episode order unless VLC already plays something else; at
   most three in a row without a press.
+
+## When the TV does not answer
+
+`internal/tv/problem.go` keeps the causes, each with a title and the steps, used by the pages and
+by Verify alike: the TV unreachable, ADB debugging off, the key not accepted, a connection gone
+offline, VLC missing, adb missing (the table in [tv-setup.md](tv-setup.md)). They are read from
+adb's own answer to `connect` and from adb's own lines (`error:`, `adb:`) of a failed `shell`,
+never from the output of a command on the TV; `am start`'s "Activity class does not exist" is
+VLC missing. A connect ended by tvcast's own time limit (an address on another network takes
+adb over two minutes) is the TV not answering.
+
+- **One automatic fix**: a shell answered `device offline` gets `adb disconnect`, one more
+  connect, and the line once more. Nothing else is retried, woken or restarted.
+- **The page**: a redirect carries `problem=<cause>&detail=<adb's line>` (an unknown cause shows
+  nothing); the layout shows the box with a link to `settings#tv`. The script's answer stays 502,
+  its body the title and the first step. The now line shows "TV: <title>".
+- **Verify** drops a connection whose key the TV has not accepted, so the next Verify connects
+  anew and the TV asks again; the actions never do (the now line reads every 5 s, and would put
+  up a prompt each time).
 
 ## Now playing and the remote
 

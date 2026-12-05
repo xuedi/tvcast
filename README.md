@@ -5,7 +5,7 @@
 <h1 align="center">tvcast</h1>
 
 <p align="center">
-  <a href="https://github.com/xuedi/tvcast/releases"><img src="https://img.shields.io/badge/version-0.7.0-9141ac.svg" alt="Version"></a>
+  <a href="https://github.com/xuedi/tvcast/releases"><img src="https://img.shields.io/badge/version-0.8.0-9141ac.svg" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-EUPL_v1.2-9141ac.svg" alt="License"></a>
   <a href="https://go.dev"><img src="https://img.shields.io/badge/Go-1.25+-9141ac.svg" alt="Go"></a>
   <img src="https://img.shields.io/badge/deps-stdlib_only-9141ac.svg" alt="Standard library only">
@@ -46,6 +46,9 @@ internet in your router and everything still works.
   adds the German public channels in one go.
 - **Set up on a page.** Freshly installed, tvcast shows only its Settings page, with help texts,
   the ADB how-to and Verify buttons for FileFin, the TV and VLC. Saved settings apply at once.
+- **Says why the TV does not answer.** Switched off, ADB debugging off after an update, the key
+  not accepted, VLC missing, or VLC started but never fetching the stream: the page names it
+  and gives the steps ([docs/tv-setup.md](docs/tv-setup.md#when-the-tv-does-not-answer)).
 - **Small.** One static binary, the Go standard library only, server-rendered pages with one
   small script that everything works without, one JSON config file.
 
@@ -88,7 +91,7 @@ Download the binary for your machine from the
 `SHA256SUMS`, and run it as a user service:
 
 ```bash
-install -Dm755 tvcast-0.7.0-linux-arm64 ~/.local/bin/tvcast
+install -Dm755 tvcast-0.8.0-linux-arm64 ~/.local/bin/tvcast
 curl -fsSLo tvcast.service https://raw.githubusercontent.com/xuedi/tvcast/main/packaging/systemd/tvcast.service
 install -Dm644 tvcast.service ~/.config/systemd/user/tvcast.service
 systemctl --user daemon-reload && systemctl --user enable --now tvcast

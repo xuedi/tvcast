@@ -147,6 +147,8 @@ func (s *Server) media(w http.ResponseWriter, r *http.Request) {
 		v.Files = append(v.Files, fv)
 	}
 	switch q := r.URL.Query(); {
+	case q.Get("problem") != "":
+		v.Problem = problemFrom(q)
 	case q.Get("error") != "":
 		v.Error = q.Get("error")
 	case q.Has("playing") && q.Get("note") != "":

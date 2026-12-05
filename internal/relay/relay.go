@@ -11,7 +11,9 @@
 // length of an HLS file, the sum of its playlist's #EXTINF (FileFin lists every segment up front),
 // and whether a direct file was last read through to its last byte, which is how VLC's natural
 // end of a file without a known length shows. Neither reads
-// the media itself: the playlist is text FileFin wrote, the other a byte count.
+// the media itself: the playlist is text FileFin wrote, the other a byte count. And it notes
+// whether the TV asked for the stream at all, and the last other address that asked for it and
+// was refused: the reason a play VLC never showed did not start.
 package relay
 
 import (
@@ -47,12 +49,17 @@ type ticket struct {
 	length int64  // ms, from the HLS playlist; 0 = not seen
 	reads  uint64 // responses begun, so only the latest one sets eof
 	eof    bool   // the latest response of the file went through to its last byte
+
+	fetched bool   // the TV asked for the stream at least once
+	refused string // the last address asked for the stream and refused: not the TV's
 }
 
 // Info is what the relay saw of a ticket's stream.
 type Info struct {
-	Length int64 // ms, the HLS playlist's sum; 0 = not known
-	EOF    bool  // the direct file was last read through to its end
+	Length      int64  // ms, the HLS playlist's sum; 0 = not known
+	EOF         bool   // the direct file was last read through to its end
+	Fetched     bool   // the TV asked for it at least once
+	RefusedFrom string // the last address that asked for it and was refused (not the TV's)
 }
 
 // Info tells what the relay saw of ticket id's stream; false once the ticket is gone (a Stop or
@@ -61,9 +68,27 @@ func (r *Relay) Info(id string) (Info, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if t, ok := r.tickets[id]; ok {
-		return Info{Length: t.length, EOF: t.eof}, true
+		return Info{Length: t.length, EOF: t.eof, Fetched: t.fetched, RefusedFrom: t.refused}, true
 	}
 	return Info{}, false
+}
+
+// refuse notes that ip, not the TV, asked for ticket id's stream: when it is a live ticket, the TV
+// may have a new address. Logged once per ticket and address; other paths every time.
+func (r *Relay) refuse(id, ip string) {
+	r.mu.Lock()
+	t, ok := r.tickets[id]
+	first := ok && t.refused != ip
+	if ok {
+		t.refused = ip
+	}
+	r.mu.Unlock()
+	switch {
+	case first:
+		r.log.Warn("relay: a ticket's stream asked for from an address that is not the TV's", "client", ip)
+	case !ok:
+		r.log.Warn("relay: refused a client that is not the TV", "client", ip)
+	}
 }
 
 // note changes ticket id under the lock, if it still exists.
@@ -148,6 +173,7 @@ func (r *Relay) lookup(id string) (ticket, bool) {
 		return ticket{}, false
 	}
 	t.expires = now.Add(Idle)
+	t.fetched = true
 	return *t, true
 }
 
@@ -164,12 +190,12 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	ip, _, _ := net.SplitHostPort(req.RemoteAddr)
+	id, upath, _ := strings.Cut(strings.TrimPrefix(req.URL.Path, "/s/"), "/")
 	if r.allow != nil && !r.allow(ip) {
-		r.log.Warn("relay: refused a client that is not the TV", "client", ip, "path", req.URL.Path)
+		r.refuse(id, ip)
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	id, upath, _ := strings.Cut(strings.TrimPrefix(req.URL.Path, "/s/"), "/")
 	t, ok := r.lookup(id)
 	if !ok {
 		r.log.Warn("relay: unknown or expired ticket", "client", ip)

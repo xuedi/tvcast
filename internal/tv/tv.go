@@ -1,5 +1,6 @@
 // Package tv drives the TV over ADB: start VLC with a stream URL, and stop it. Every action is
 // one a person asked for on the page, and every one is logged with the command and the answer.
+// When the TV does not do it, the error names the cause where adb's answer tells it (problem.go).
 //
 // `adb shell` hands its arguments to the TV's shell as one line, which splits them again, so
 // every argument is single-quoted here (a title with spaces arrives cut short otherwise). The
@@ -139,6 +140,9 @@ func (t *TV) Push(ctx context.Context, data []byte, name string) (string, error)
 		err = errors.New("adb push did not say it pushed")
 	}
 	if err != nil {
+		if p := explain(ctx, answer, err); p != nil && p.Cause != NoVLC {
+			return "", p
+		}
 		return "", fmt.Errorf("push on the TV: %s", firstLine(answer, err))
 	}
 	if err := t.shell(ctx, "push: chmod", "chmod 644 "+Quote(path)); err != nil {
@@ -157,7 +161,8 @@ func (t *TV) Stop(ctx context.Context) error {
 	return t.shell(ctx, "stop", "input keyevent MEDIA_STOP")
 }
 
-// shell runs an action on the TV, logged with its command and answer.
+// shell runs an action on the TV, logged with its command and answer. A failure whose cause is
+// known is a *Problem.
 func (t *TV) shell(ctx context.Context, action, line string) error {
 	t.Log.Info("tv: "+action, "tv", t.conf().Addr, "cmd", line, "dry_run", t.conf().DryRun)
 	if t.conf().DryRun {
@@ -166,13 +171,16 @@ func (t *TV) shell(ctx context.Context, action, line string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	out, err := t.run(ctx, line)
-	if errors.Is(err, errConnect) {
-		t.Log.Warn("tv: adb connect failed", "tv", t.conf().Addr, "err", err)
+	if p, ok := Explain(err); ok {
+		t.Log.Warn("tv: "+action+" failed", "tv", t.conf().Addr, "cause", string(p.Cause), "answer", p.Detail)
 		return err
 	}
 	answer := strings.TrimSpace(out)
 	t.Log.Info("tv: "+action+" answered", "tv", t.conf().Addr, "answer", answer, "err", err)
 	if err == nil && strings.Contains(answer, "Error:") { // am start reports failures on stdout
+		if c := classify(answer, nil); c == NoVLC {
+			return ProblemFor(c, firstLine(answer, nil))
+		}
 		err = errors.New("the TV refused it")
 	}
 	if err != nil {
@@ -181,21 +189,59 @@ func (t *TV) shell(ctx context.Context, action, line string) error {
 	return nil
 }
 
-var errConnect = errors.New("the TV does not answer ADB")
-
 // run connects and runs line in the TV's shell, returning its output. `adb connect` is cheap when
-// already connected and brings the TV back after a restart of either side.
+// already connected and brings the TV back after a restart of either side. A connection adb
+// reports offline is dropped and made once more, and line run once more: that is adb's state on
+// this machine, nothing on the TV. A failure of adb or the connection is a *Problem.
 func (t *TV) run(ctx context.Context, line string) (string, error) {
-	if t.conf().Addr == "" {
+	addr := t.conf().Addr
+	if addr == "" {
 		return "", ErrNoTV
 	}
-	out, err := t.exec(ctx, "connect", t.conf().Addr)
-	answer := strings.TrimSpace(string(out))
-	if err != nil || !strings.Contains(answer, "connected to") {
-		return "", fmt.Errorf("%w at %s (asleep, ADB off, or the key not accepted): %s", errConnect, t.conf().Addr, firstLine(answer, err))
+	if err := t.connect(ctx, addr); err != nil {
+		return "", err
 	}
-	out, err = t.exec(ctx, "-s", t.conf().Addr, "shell", line)
+	out, err := t.exec(ctx, "-s", addr, "shell", line)
+	if err != nil && classify(adbLines(out), err) == Offline {
+		t.Log.Info("tv: the connection is offline, connecting once more", "tv", addr)
+		t.exec(ctx, "disconnect", addr)
+		if err := t.connect(ctx, addr); err != nil {
+			return "", err
+		}
+		out, err = t.exec(ctx, "-s", addr, "shell", line)
+	}
+	if err != nil { // adb's own failures; the shell's are the caller's
+		if p := explain(ctx, adbLines(out), err); p != nil && p.Cause != NoVLC {
+			return "", p
+		}
+	}
 	return string(out), err
+}
+
+// adbLines are adb's own lines in a shell's output ("error: device offline"), not the output of
+// the command on the TV, which may say anything.
+func adbLines(out []byte) string {
+	var b strings.Builder
+	for _, l := range strings.Split(string(out), "\n") {
+		if t := strings.TrimSpace(l); strings.HasPrefix(t, "error:") || strings.HasPrefix(t, "adb:") {
+			b.WriteString(t + "\n")
+		}
+	}
+	return b.String()
+}
+
+// connect is `adb connect`; anything but "connected to" is a failure, a *Problem when its cause
+// is known.
+func (t *TV) connect(ctx context.Context, addr string) error {
+	out, err := t.exec(ctx, "connect", addr)
+	answer := strings.TrimSpace(string(out))
+	if err == nil && strings.Contains(answer, "connected to") && !strings.Contains(answer, "failed") {
+		return nil
+	}
+	if p := explain(ctx, answer, err); p != nil {
+		return p
+	}
+	return fmt.Errorf("the TV does not answer ADB at %s: %s", addr, firstLine(answer, err))
 }
 
 // exec runs adb with args.
@@ -207,15 +253,17 @@ func (t *TV) exec(ctx context.Context, args ...string) ([]byte, error) {
 	return run(ctx, t.conf().ADB, args...)
 }
 
+// firstLine is the line of adb's answer that says what went wrong, else err, else the first.
 func firstLine(answer string, err error) string {
 	for _, l := range strings.Split(answer, "\n") {
-		if l = strings.TrimSpace(l); strings.Contains(l, "Error") || strings.Contains(l, "failed") || strings.Contains(l, "unauthorized") {
+		l = strings.TrimSpace(l)
+		if ll := strings.ToLower(l); strings.Contains(ll, "error") || strings.Contains(ll, "failed") || strings.Contains(ll, "unauthorized") {
 			return l
 		}
 	}
 	if err != nil {
 		return err.Error()
 	}
-	l, _, _ := strings.Cut(answer, "\n")
+	l, _, _ := strings.Cut(strings.TrimSpace(answer), "\n")
 	return l
 }

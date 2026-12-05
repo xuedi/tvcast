@@ -124,6 +124,16 @@ func TestOnlyTheTV(t *testing.T) {
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("got %d", w.Code)
 	}
+	if info, _ := r.Info(id); info.Fetched || info.RefusedFrom != "192.168.1.50" {
+		t.Errorf("info %+v: the refused address is not noted", info)
+	}
+	serve(r, "/s/"+id+"/api/media/abcdef123456/file/0", nil) // the TV itself
+	if info, _ := r.Info(id); !info.Fetched {
+		t.Errorf("info %+v: the TV's fetch is not noted", info)
+	}
+	if info, _ := r.Info(r.Issue("abcdef123456", 1)); info.Fetched || info.RefusedFrom != "" {
+		t.Errorf("a new ticket starts with %+v", info)
+	}
 }
 
 func TestExpiryAndRevoke(t *testing.T) {

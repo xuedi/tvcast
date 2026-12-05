@@ -33,6 +33,11 @@
 <main>
 {{with .Notice}}<p class="notice">{{.}}</p>{{end}}
 {{with .Error}}<p class="error">{{.}}</p>{{end}}
+{{with .Problem}}<div class="error problem" role="alert">
+  <p class="ptitle">{{.Title}}</p>
+  <ol>{{range .Steps}}<li>{{.}}</li>{{end}}</ol>
+  <p class="pfoot">{{with .Detail}}<span class="pdetail">{{.}}</span> {{end}}<a href="settings#tv">Settings</a></p>
+</div>{{end}}
 {{template "content" .}}
 </main>
 </body>

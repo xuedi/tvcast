@@ -253,6 +253,35 @@ func TestNeverStarted(t *testing.T) {
 	}
 }
 
+// A play VLC never shows says why, from what the relay saw of its stream.
+func TestNeverStartedSaysWhy(t *testing.T) {
+	for name, tc := range map[string]struct {
+		info relay.Info
+		want Unplayed
+	}{
+		"nothing fetched":   {relay.Info{}, Unplayed{}},
+		"another address":   {relay.Info{RefusedFrom: "192.168.1.77"}, Unplayed{RefusedFrom: "192.168.1.77"}},
+		"fetched, unplayed": {relay.Info{Fetched: true}, Unplayed{Fetched: true}},
+	} {
+		sc := newScript(t, Session{Media: "ec8ca9a3384b", File: 1}, &fakeStreams{info: tc.info})
+		for !sc.done {
+			sc.read(Every)
+		}
+		st, _ := sc.m.Status()
+		if st.End != NeverStarted || st.Unplayed == nil || *st.Unplayed != tc.want {
+			t.Errorf("%s: %+v, unplayed %+v", name, st, st.Unplayed)
+		}
+	}
+	sc := newScript(t, Session{Media: "ec8ca9a3384b", File: 1}, &fakeStreams{})
+	sc.vlc(3, 0)
+	sc.read(3 * time.Second)
+	sc.vlc(1, 0)
+	sc.read(Every)
+	if st, _ := sc.m.Status(); st.Unplayed != nil {
+		t.Errorf("a play that started has %+v", st.Unplayed)
+	}
+}
+
 func TestLost(t *testing.T) {
 	sc := newScript(t, Session{Media: "ec8ca9a3384b", File: 1}, nil)
 	sc.vlc(3, 0)

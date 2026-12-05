@@ -59,7 +59,7 @@ func (s *Server) play(w http.ResponseWriter, r *http.Request) {
 	back := "media?id=" + url.QueryEscape(m.ID)
 	note, err := s.Player.Play(r.Context(), m, f, position, autoplay, 0, lang)
 	if err != nil {
-		redirect(w, back+"&error="+url.QueryEscape(err.Error()))
+		redirect(w, withError(back, err))
 		return
 	}
 	if chosen {
@@ -81,7 +81,7 @@ func (s *Server) next(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		redirect(w, "remote?error="+url.QueryEscape(sentence(err)))
+		redirect(w, withError("remote", err))
 		return
 	}
 	redirect(w, "remote")
@@ -101,14 +101,14 @@ func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
 	if id := r.FormValue("id"); filefin.ValidID(id) {
 		back = "media?id=" + id
 		if err != nil {
-			redirect(w, back+"&error="+url.QueryEscape(err.Error()))
+			redirect(w, withError(back, err))
 			return
 		}
 		redirect(w, back+"&stopped")
 		return
 	}
 	if err != nil {
-		s.render(w, "error", http.StatusBadGateway, view{Title: "Error", Error: err.Error()})
+		s.errorPage(w, err)
 		return
 	}
 	redirect(w, back)
@@ -129,7 +129,7 @@ func (s *Server) subtitle(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case err != nil:
-		redirect(w, "remote?error="+url.QueryEscape(sentence(err)))
+		redirect(w, withError("remote", err))
 	case note != "":
 		redirect(w, "remote?note="+url.QueryEscape("Switched, "+note+"."))
 	default:

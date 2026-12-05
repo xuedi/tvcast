@@ -142,10 +142,11 @@ func (s *Server) Handler() (http.Handler, error) {
 
 // view is what every page template gets; each page uses its part.
 type view struct {
-	Title  string
-	Q      string
-	Notice string
-	Error  string
+	Title   string
+	Q       string
+	Notice  string
+	Error   string
+	Problem *tv.Problem // why the TV did not do it: a box with the steps
 
 	Rows   []row
 	Crumbs []filefin.Category
@@ -197,7 +198,8 @@ func redirect(w http.ResponseWriter, loc string) {
 // fromScript: remote.js sent the form; it wants a status, not a page.
 func fromScript(r *http.Request) bool { return r.Header.Get("X-Tvcast") == "fetch" }
 
-// answerScript is 204, or 502 with the error as plain text for the script to show.
+// answerScript is 204, or 502 with the error as plain text for the script to show (409 for the
+// refusals that are not failures).
 func answerScript(w http.ResponseWriter, err error) {
 	if err == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -212,8 +214,22 @@ func answerScript(w http.ResponseWriter, err error) {
 	io.WriteString(w, sentence(err))
 }
 
-// sentence is the error as the page says it.
+// errorPage is the error page for err: the box when its cause is named.
+func (s *Server) errorPage(w http.ResponseWriter, err error) {
+	v := view{Title: "Error"}
+	if p, ok := tv.Explain(err); ok {
+		v.Problem = p
+	} else {
+		v.Error = err.Error()
+	}
+	s.render(w, "error", http.StatusBadGateway, v)
+}
+
+// sentence is the error as the page says it: a named cause as its title and first step.
 func sentence(err error) string {
+	if p, ok := tv.Explain(err); ok {
+		return p.Line()
+	}
 	switch {
 	case errors.Is(err, tv.ErrNothingPlaying):
 		return "Nothing is playing."

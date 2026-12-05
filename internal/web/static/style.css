@@ -53,6 +53,12 @@ h2 { font-size: 1.1rem; margin: 1.2rem 0 .5rem; }
 .notice, .error { padding: .6rem .8rem; border-radius: .4rem; overflow-wrap: anywhere; }
 .notice { background: #1e3a24; }
 .error { background: #4a1c1a; }
+.problem .ptitle { margin: 0; font-weight: 700; }
+.problem ol { margin: .4rem 0; padding-left: 1.3rem; }
+.problem li { margin: .2rem 0; }
+.problem .pfoot { margin: 0; }
+.problem .pdetail { color: var(--dim); font-family: monospace; font-size: .85em; }
+.now.err a { color: inherit; }
 .y, .n, .genres, .crumbs { color: var(--dim); font-size: .85rem; }
 .crumbs a { display: inline-block; padding: .75rem 0; }
 

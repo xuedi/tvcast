@@ -3,6 +3,7 @@ package tv
 import (
 	"context"
 	"log/slog"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -29,12 +30,20 @@ func TestVerify(t *testing.T) {
 	}{
 		"all good": {[]string{"Android Debug Bridge version 1.0.41\nVersion 36", "already connected to tv:5555", "device", "package:/data/app/vlc/base.apk"},
 			"adb=pass TV=pass VLC=pass", "key accepted"},
-		"no answer": {[]string{"Android Debug Bridge", "failed to connect to tv:5555: Connection refused"},
-			"adb=pass TV=fail VLC=info", "ADB debugging off"},
-		"key not accepted": {[]string{"Android Debug Bridge", "connected to tv:5555", "error: device unauthorized."},
-			"adb=pass TV=fail VLC=info", "accept the prompt"},
+		"adb off": {[]string{"Android Debug Bridge", "failed to connect to 'tv:5555': Connection refused"},
+			"adb=pass TV=fail VLC=info", "ADB debugging is off"},
+		"no route": {[]string{"Android Debug Bridge", "failed to connect to 'tv:5555': No route to host"},
+			"adb=pass TV=fail VLC=info", "The TV does not answer"},
+		"something else": {[]string{"Android Debug Bridge", "failed to connect to 'tv:5555': Bad things"},
+			"adb=pass TV=fail VLC=info", "(failed to connect to 'tv:5555': Bad things)"},
+		"key not accepted on connect": {[]string{"Android Debug Bridge", "failed to authenticate to tv:5555", ""},
+			"adb=pass TV=fail VLC=info", "Allow USB debugging?"},
+		"key not accepted": {[]string{"Android Debug Bridge", "already connected to tv:5555", "ERR:error: device unauthorized.\nThis adb server's $ADB_VENDOR_KEYS is not set", ""},
+			"adb=pass TV=fail VLC=info", "Allow USB debugging?"},
+		"offline": {[]string{"Android Debug Bridge", "already connected to tv:5555", "ERR:error: device offline"},
+			"adb=pass TV=fail VLC=info", "hangs"},
 		"no vlc": {[]string{"Android Debug Bridge", "connected to tv:5555", "device", ""},
-			"adb=pass TV=pass VLC=fail", "not installed"},
+			"adb=pass TV=pass VLC=fail", "Install VLC from the TV's app store"},
 	} {
 		var calls []call
 		tv := &TV{Log: slog.New(slog.DiscardHandler), Run: fakeRun(&calls, tc.answers...)}
@@ -49,9 +58,22 @@ func TestVerify(t *testing.T) {
 		if !strings.Contains(all, tc.text) {
 			t.Errorf("%s: %q lacks %q", name, all, tc.text)
 		}
-		if len(calls) == 4 && strings.Join(calls[3].args, " ") != "adb -s tv:5555 shell pm path 'org.videolan.vlc'" {
+		if len(calls) == 4 && tc.want == "adb=pass TV=pass VLC=pass" && strings.Join(calls[3].args, " ") != "adb -s tv:5555 shell pm path 'org.videolan.vlc'" {
 			t.Errorf("%s: pm path call %v", name, calls[3].args)
 		}
+		if strings.HasPrefix(name, "key not accepted") && strings.Join(calls[len(calls)-1].args, " ") != "adb disconnect tv:5555" {
+			t.Errorf("%s: the connection is kept, the TV does not ask again: %v", name, calls)
+		}
+	}
+}
+
+func TestVerifyWithoutADB(t *testing.T) {
+	tv := &TV{Log: slog.New(slog.DiscardHandler), Run: func(context.Context, string, ...string) ([]byte, error) {
+		return nil, &exec.Error{Name: "adb", Err: exec.ErrNotFound}
+	}}
+	cs := tv.Verify(context.Background(), Conf{ADB: "adb", Addr: "tv:5555", Component: "c/.A"})
+	if results(cs) != "adb=fail TV=info VLC=info" || !strings.Contains(cs[0].Text, "install Android's platform tools") {
+		t.Fatalf("%v", cs)
 	}
 }
 

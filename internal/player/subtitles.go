@@ -75,7 +75,9 @@ func (p *Player) subtitleFor(ctx context.Context, m *filefin.Media, f filefin.Fi
 	}
 	if err != nil {
 		p.Log.Warn("player: subtitle not passed, playing without", "media", m.ID, "file", f.Index, "lang", lang, "err", err)
-		p.clean(ctx)
+		if _, ok := tv.Explain(err); !ok { // the TV does not answer: emptying the folder would wait for it again
+			p.clean(ctx)
+		}
 		return "", "without subtitles: " + err.Error()
 	}
 	p.Log.Info("player: subtitle", "media", m.ID, "file", f.Index, "lang", lang, "sub", sub.Index, "path", path)
