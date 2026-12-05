@@ -1,0 +1,21 @@
+{
+  "listen": ":8096",
+  "public_url": "http://192.168.1.10:8096",
+  "tv": "192.168.1.20:5555",
+  "adb": "adb",
+  "vlc_component": "org.videolan.vlc/.gui.video.VideoPlayerActivity",
+  "dry_run": true,
+  "sources": [
+    {
+      "name": "FileFin",
+      "url": "https://filefin.example.org",
+      "token": "ffpat_REPLACE_ME"
+    }
+  ],
+  "channels": [
+    {
+      "title": "Das Erste",
+      "url": "https://daserste-live.ard-mcdn.de/daserste/live/hls/de/master.m3u8"
+    }
+  ]
+}

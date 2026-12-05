@@ -1,0 +1,18 @@
+# tvcast as a user service: plays FileFin media on a TV over ADB; page and relay on :8096.
+#   install -Dm755 tvcast ~/.local/bin/tvcast
+#   install -Dm644 tvcast.service ~/.config/systemd/user/tvcast.service
+#   systemctl --user daemon-reload && systemctl --user enable --now tvcast
+#   loginctl enable-linger "$USER"    # keeps it running without a login session
+# The config is ~/.config/tvcast/config.json (0600); without one tvcast opens its Settings page.
+[Unit]
+Description=tvcast, FileFin to the TV
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/tvcast
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

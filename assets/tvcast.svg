@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>tvcast</title>
+  <!-- the TV: a dark frame, a purple screen with a play triangle, a stand -->
+  <path d="M104 214h48l8 18H96z" fill="#3d3846" stroke="#241f31" stroke-width="6" stroke-linejoin="round"/>
+  <rect x="20" y="40" width="216" height="154" rx="14" fill="#3d3846" stroke="#241f31" stroke-width="8"/>
+  <rect x="36" y="56" width="184" height="122" rx="6" fill="#c061cb" stroke="#241f31" stroke-width="6"/>
+  <path d="M112 90v54l46-27z" fill="#ffffff" stroke="#241f31" stroke-width="6" stroke-linejoin="round"/>
+  <!-- the phone in front, sending the play -->
+  <rect x="172" y="122" width="62" height="112" rx="10" fill="#5e5c64" stroke="#241f31" stroke-width="7"/>
+  <rect x="182" y="136" width="42" height="74" rx="3" fill="#ffffff" stroke="#241f31" stroke-width="4"/>
+  <path d="M196 160v26l22-13z" fill="#c061cb" stroke="#241f31" stroke-width="4" stroke-linejoin="round"/>
+  <circle cx="203" cy="222" r="5" fill="#241f31"/>
+  <!-- the signal from the phone to the TV -->
+  <g fill="none" stroke="#f6d32d" stroke-width="8" stroke-linecap="round">
+    <path d="M176 104a30 30 0 0 1 30-30"/>
+    <path d="M160 104a46 46 0 0 1 46-46"/>
+  </g>
+  <g fill="none" stroke="#241f31" stroke-width="2" stroke-linecap="round" opacity=".35">
+    <path d="M176 104a30 30 0 0 1 30-30"/>
+    <path d="M160 104a46 46 0 0 1 46-46"/>
+  </g>
+</svg>

@@ -1,0 +1,151 @@
+{{define "content"}}{{with .Set}}<div class="settings">
+<h1>Settings</h1>
+{{if .First}}<p class="notice">Welcome to tvcast. Fill in the settings below and save to start.
+{{with .Missing}}Still needed: {{range $i, $m := .}}{{if $i}}, {{end}}{{$m}}{{end}}.{{end}}</p>{{end}}
+
+{{with .Status}}<section class="box">
+  <h2>Status</h2>
+  {{template "checks" .}}
+</section>{{end}}
+
+{{if .First}}<form action="settings" method="post">
+  <input type="hidden" name="box" value="all">
+  {{template "tvbox" $}}
+  {{template "ffbox" $}}
+  <div class="actions"><button>Save and start</button></div>
+</form>
+{{else}}<form action="settings" method="post">
+  <input type="hidden" name="box" value="tv">
+  {{template "tvbox" $}}
+</form>
+<form action="settings" method="post">
+  <input type="hidden" name="box" value="filefin">
+  {{template "ffbox" $}}
+</form>
+<form action="settings" method="post" id="channels">
+  <input type="hidden" name="box" value="channels">
+  <button class="defaultsave" tabindex="-1" aria-hidden="true">Save</button>
+  {{template "chbox" $}}
+</form>{{end}}
+
+<section class="box server">
+  <h2>Server</h2>
+  <dl>
+    <dt>Listens on</dt><dd>{{.Listen}}</dd>
+    <dt>Config file</dt><dd>{{.Path}}</dd>
+    <dt>Version</dt><dd>tvcast {{.Version}}</dd>
+  </dl>
+  <p class="help">The listen address is changed in the config file (<code>"listen"</code>), then tvcast restarted:
+  a wrong one here would lock this page out. tvcast has no login. Keep it on your home network, never reachable from the internet.</p>
+</section>
+</div>{{end}}{{end}}
+
+{{define "checks"}}<ul class="checks">{{range .}}<li class="r{{.Result}}"><b>{{.Name}}</b> {{.Text}}</li>{{end}}</ul>{{end}}
+
+{{define "confirm"}}<p class="error">This changes the TV or the FileFin server while something plays: saving stops the play on the TV.</p>
+<div class="actions"><button name="confirm" value="1" class="stopb">Save and stop the play</button></div>{{end}}
+
+{{define "tvbox"}}{{$s := .Set}}<fieldset class="box">
+  <legend>TV</legend>
+  <label class="field"><span class="lab">TV address</span>
+    <input class="in" name="tv" value="{{$s.Form.TV}}" placeholder="192.168.1.50:5555" autocomplete="off" spellcheck="false" inputmode="url">
+    <span class="help">The TV's IP address on your network and its ADB port, usually 5555. Give the TV a fixed address in your router, so this stays right.</span>
+    {{with index $s.Errs "tv"}}<span class="ferr">{{.}}</span>{{end}}
+  </label>
+  <details class="howto">
+    <summary>How to switch ADB on</summary>
+    <p><b>Fire TV</b> (Fire OS, tested with tvcast):</p>
+    <ol>
+      <li>Settings → My Fire TV → About: select the device name with OK 7 times, until it says you are a developer. Some Fire OS versions ask you to sign in to Amazon once for this.</li>
+      <li>Back to My Fire TV → Developer options → ADB debugging: On.</li>
+    </ol>
+    <p><b>Android TV / Google TV</b> (from the makers' instructions, not tested with tvcast yet):</p>
+    <ol>
+      <li>Settings → System → About: select "Android TV OS build" with OK 7 times.</li>
+      <li>Settings → System → Developer options → USB debugging: On, and network debugging where the TV offers it.</li>
+    </ol>
+    <p>TVs that only offer "Wireless debugging" with a pairing code are not supported yet.</p>
+    <p><b>Then</b> press Verify TV below. The TV asks "Allow USB debugging?" for this machine's key:
+    tick "Always allow from this computer", choose Allow, and press Verify TV again.</p>
+    <p><b>VLC</b>: install VLC from the TV's app store and open it once.</p>
+  </details>
+  <label class="field"><span class="lab">Address of tvcast for the TV</span>
+    <input class="in" name="public_url" value="{{$s.Form.PublicURL}}" placeholder="http://192.168.1.10:8096" autocomplete="off" spellcheck="false" inputmode="url">
+    <span class="help">How the TV reaches this tvcast: this machine's address on your network and tvcast's port, no path.
+    VLC on the TV plays from here, so the TV itself needs no internet.</span>
+    {{with index $s.Errs "public_url"}}<span class="ferr">{{.}}</span>{{end}}
+  </label>
+  {{with index $s.Verified "public_url"}}{{template "checks" .}}{{end}}
+  <label class="field"><span class="lab">adb program</span>
+    <input class="in" name="adb" value="{{$s.Form.ADB}}" placeholder="adb" autocomplete="off" spellcheck="false">
+    <span class="help">Android's adb on this machine: <code>adb</code> when it is on the PATH, else its full path. It comes with Android's platform tools (the package is often called <code>android-tools</code>).</span>
+    {{with index $s.Errs "adb"}}<span class="ferr">{{.}}</span>{{end}}
+  </label>
+  <label class="field"><span class="lab">VLC's player</span>
+    <input class="in" name="vlc_component" value="{{$s.Form.VLC}}" autocomplete="off" spellcheck="false">
+    <span class="help">The screen tvcast opens in VLC on the TV (package/activity). Keep it as it is unless a VLC update changes it.</span>
+    {{with index $s.Errs "vlc_component"}}<span class="ferr">{{.}}</span>{{end}}
+  </label>
+  <label class="check"><input type="checkbox" name="dry_run" value="1"{{if $s.Form.DryRun}} checked{{end}}> Dry run</label>
+  <span class="help">Only log what would be sent to the TV and to FileFin, and send nothing: for trying tvcast without disturbing whoever is watching.</span>
+  {{with index $s.Verified "tv"}}{{template "checks" .}}{{end}}
+  {{if eq $s.Confirm "tv"}}{{template "confirm"}}{{end}}
+  <div class="actions">
+    {{if not $s.First}}<button>Save</button>{{end}}
+    <button formaction="verify" name="verify" value="tv" class="second">Verify TV</button>
+    <button formaction="verify" name="verify" value="public_url" class="second">Verify address</button>
+  </div>
+</fieldset>{{end}}
+
+{{define "chbox"}}{{$s := .Set}}<fieldset class="box">
+  <legend>Live channels</legend>
+  <p class="help">The channels on the Live page, in this order: a title and the URL of the stream, from any broadcaster.
+  tvcast fetches the stream and passes it on to the TV, so the TV needs no internet.
+  A stream URL is the HLS address the broadcaster's own web player uses (it usually ends in <code>.m3u8</code>), or a plain video stream.
+  Streams that need a login or are copy-protected (DRM) do not play.</p>
+  {{with index $s.Errs "channels"}}<p class="ferr">{{.}}</p>{{end}}
+  {{with $s.Presets}}<div class="actions presets">
+    {{range .}}<button name="preset" value="{{.ID}}" class="second" title="Adds the channels whose stream URL is not in the list yet; yours stay as they are">+ {{.Name}}{{if not .All}}: {{.Missing}} not added yet{{end}}</button>
+    {{end}}</div>{{end}}
+  {{range $i, $c := $s.Chans}}<div class="chrow">
+    <label class="field"><span class="lab">{{if $c.Title}}{{$c.Title}}{{else if $c.URL}}Channel {{$i}}{{else}}Add a channel{{end}}</span>
+      <input class="in" name="ch_title" value="{{$c.Title}}" placeholder="Title, e.g. Das Erste" aria-label="Title" autocomplete="off">
+      {{with index $s.Errs (printf "channels[%d].title" $i)}}<span class="ferr">{{.}}</span>{{end}}
+    </label>
+    <input class="in churl" name="ch_url" value="{{$c.URL}}" placeholder="https://…/master.m3u8" aria-label="Stream URL" autocomplete="off" spellcheck="false" inputmode="url">
+    {{with index $s.Errs (printf "channels[%d].url" $i)}}<span class="ferr">{{.}}</span>{{end}}
+    {{with index $s.Verified (printf "channel:%d" $i)}}{{template "checks" .}}{{end}}
+    {{if or $c.Title $c.URL}}<div class="actions chbtns">
+      <button formaction="verify" name="verify" value="channel:{{$i}}" class="second">Verify</button>
+      <button name="move" value="up:{{$i}}" class="second" title="Up" aria-label="Move up">↑</button>
+      <button name="move" value="down:{{$i}}" class="second" title="Down" aria-label="Move down">↓</button>
+      <button name="remove" value="{{$i}}" class="second" title="Remove" aria-label="Remove">✕</button>
+    </div>{{end}}
+  </div>{{end}}
+  <div class="actions"><button>Save</button></div>
+</fieldset>{{end}}
+
+{{define "ffbox"}}{{$s := .Set}}<fieldset class="box">
+  <legend>FileFin</legend>
+  <label class="field"><span class="lab">FileFin URL</span>
+    <input class="in" name="source_url" value="{{$s.Form.SourceURL}}" placeholder="https://filefin.example.org" autocomplete="off" spellcheck="false" inputmode="url">
+    <span class="help">Your FileFin server, the address you open it at in a browser.</span>
+    {{with index $s.Errs "source_url"}}<span class="ferr">{{.}}</span>{{end}}
+  </label>
+  <label class="field"><span class="lab">FileFin token</span>
+    <input class="in" type="password" name="source_token" value="{{$s.Form.Token}}" placeholder="{{if $s.TokenSet}}stored: leave empty to keep it{{else}}ffpat_…{{end}}" autocomplete="new-password" spellcheck="false">
+    <span class="help">A personal access token from FileFin. It is stored in the config file and never shown here again{{if $s.TokenSet}}; leave the field empty to keep the stored one{{end}}.</span>
+    {{with index $s.Errs "source_token"}}<span class="ferr">{{.}}</span>{{end}}
+  </label>
+  <label class="field"><span class="lab">Name</span>
+    <input class="in" name="source_name" value="{{$s.Form.SourceName}}" placeholder="FileFin" autocomplete="off">
+    <span class="help">A name for this FileFin, for the log.</span>
+    {{with index $s.Errs "source_name"}}<span class="ferr">{{.}}</span>{{end}}
+  </label>
+  {{with index $s.Verified "filefin"}}{{template "checks" .}}{{end}}
+  {{if eq $s.Confirm "filefin"}}{{template "confirm"}}{{end}}
+  <div class="actions">
+    {{if not $s.First}}<button>Save</button>{{end}}
+    <button formaction="verify" name="verify" value="filefin" class="second">Verify FileFin</button>
+  </div>
+</fieldset>{{end}}

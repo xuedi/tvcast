@@ -1,0 +1,4 @@
+{{define "content"}}
+{{if .Search}}{{if .Items}}<p class="n">{{len .Items}} found</p>{{template "grid" .Items}}{{else}}<p>Nothing found.</p>{{end}}
+{{else}}<p>Type a title, a name or a genre above.</p>{{end}}
+{{end}}

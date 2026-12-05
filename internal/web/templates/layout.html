@@ -1,0 +1,40 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{.Title}} · tvcast</title>
+<link rel="stylesheet" href="static/style.css">
+<script src="static/remote.js" defer></script>
+</head>
+<body{{if .Remote}} class="remoteview"{{end}}>
+<header>
+  <nav>
+    <a href="./" class="brand">tvcast</a>
+    {{if not .Setup}}<a href="browse">Categories</a>
+    <a href="live">Live</a>{{end}}
+    <a href="settings" class="settingsl" title="Settings" aria-label="Settings"><span class="wide">Settings</span><span class="narrow" aria-hidden="true">⚙</span></a>
+  </nav>
+  {{if not .Setup}}<form action="search" method="get" class="find">
+    <input type="search" name="q" value="{{.Q}}" placeholder="Search" aria-label="Search" enterkeyhint="search">
+  </form>{{end}}
+  {{if not (or .Remote .Setup)}}<div class="strip">
+    <p class="now"><a href="remote{{with .Media}}?id={{.ID}}{{end}}">Now playing: open the remote</a></p>
+    <form action="key" method="post" class="remote keys{{if .LiveNow}} live{{end}}">
+      {{with .Media}}<input type="hidden" name="id" value="{{.ID}}">{{end}}
+      {{if not .LiveNow}}<button name="k" value="back30" class="second" title="30 s back" aria-label="30 seconds back">−30</button>{{end}}
+      {{if not .LiveNow}}<button name="k" value="playpause" title="Play / pause" aria-label="Play or pause">⏯</button>{{end}}
+      {{if not .LiveNow}}<button name="k" value="fwd30" class="second" title="30 s forward" aria-label="30 seconds forward">+30</button>{{end}}
+      <button formaction="stop" class="stopb" title="Stop what the TV plays" aria-label="Stop the TV">■</button>
+      <a href="remote{{with .Media}}?id={{.ID}}{{end}}" class="toremote" title="The remote" aria-label="The remote">⋯</a>
+    </form>
+  </div>{{end}}
+</header>
+<main>
+{{with .Notice}}<p class="notice">{{.}}</p>{{end}}
+{{with .Error}}<p class="error">{{.}}</p>{{end}}
+{{template "content" .}}
+</main>
+</body>
+</html>
+{{end}}

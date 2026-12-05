@@ -1,0 +1,7 @@
+{{define "grid"}}<div class="grid">
+{{range .}}<a class="tile" href="media?id={{.ID}}">
+  {{if .HasPoster}}<img src="poster?id={{.ID}}&amp;size=tile" loading="lazy" alt="">{{else}}<span class="noposter">{{.Title}}</span>{{end}}
+  <span class="t">{{.Title}}</span>
+  <span class="y">{{if .Year}}{{.Year}}{{end}}{{if .Watched}} · ✓{{end}}</span>
+</a>
+{{end}}</div>{{end}}

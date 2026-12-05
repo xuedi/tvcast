@@ -1,0 +1,75 @@
+MEDIA SESSION SERVICE (dumpsys media_session)
+
+7 sessions listeners.
+Global priority session is null
+User Records:
+Record for full_user=0
+  Volume key long-press listener: null
+  Volume key long-press listener package: 
+  Media key listener: null
+  Media key listener package: 
+  OnMediaKeyEventDispatchedListener: added 0 listener(s)
+  OnMediaKeyEventSessionChangedListener: added 1 listener(s)
+    from com.android.bluetooth
+  Last MediaButtonReceiver: MBR {pi=PendingIntent{d1b0bf6: PendingIntentRecord{b6938cc org.videolan.vlc broadcastIntent (whitelist: 7588520:+30s0ms)}}, type=1}
+  Media button session is org.videolan.vlc/VLC (userId=0)
+  Sessions Stack - have 4 sessions:
+    VLC org.videolan.vlc/VLC (userId=0)
+      ownerPid=13868, ownerUid=10011, userId=0
+      package=org.videolan.vlc
+      launchIntent=PendingIntent{15411f3: PendingIntentRecord{6d1fa64 org.videolan.vlc startActivity}}
+      mediaButtonReceiver=MBR {pi=PendingIntent{d1b0bf6: PendingIntentRecord{b6938cc org.videolan.vlc broadcastIntent (whitelist: 7588520:+30s0ms)}}, type=1}
+      active=false
+      flags=3
+      rating type=0
+      controllers: 1
+      state=PlaybackState {state=1, position=0, buffered position=0, speed=1.0, updated=45186772, actions=4210524, custom actions=[Action:mName='Shuffle mode, mIcon=2131231004, mExtras=null, Action:mName='Repeat mode, mIcon=2131230998, mExtras=null], active item id=-1, error=null}
+      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_UNKNOWN flags=0x800 tags= bundle=null
+      volumeType=1, controlType=2, max=0, current=0
+      metadata: size=8, description=Harbour Watch S01E20, null, null
+      queueTitle=Now Playing, size=1
+    AlexaMediaPlayerRuntime com.amazon.alexamediaplayer.runtime.ftv/AlexaMediaPlayerRuntime (userId=0)
+      ownerPid=8534, ownerUid=10084, userId=0
+      package=com.amazon.alexamediaplayer.runtime.ftv
+      launchIntent=null
+      mediaButtonReceiver=MBR {pi=PendingIntent{4c0e090: PendingIntentRecord{9ebad89 com.amazon.alexamediaplayer.runtime.ftv broadcastIntent}}, type=1}
+      active=false
+      flags=3
+      rating type=0
+      controllers: 0
+      state=PlaybackState {state=0, position=0, buffered position=0, speed=0.0, updated=0, actions=6, custom actions=[], active item id=-1, error=null}
+      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_UNKNOWN flags=0x800 tags= bundle=null
+      volumeType=1, controlType=2, max=0, current=0
+      metadata: size=1, description=null, null, null
+      queueTitle=null, size=0
+    TtsPlayerServer com.amazon.vizzini/TtsPlayerServer (userId=0)
+      ownerPid=18439, ownerUid=10184, userId=0
+      package=com.amazon.vizzini
+      launchIntent=null
+      mediaButtonReceiver=null
+      active=false
+      flags=0
+      rating type=0
+      controllers: 0
+      state=null
+      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_UNKNOWN flags=0x800 tags= bundle=null
+      volumeType=1, controlType=2, max=0, current=0
+      metadata: size=1, description=null, null, null
+      queueTitle=null, size=0
+    com.amazon.firebat com.amazon.firebat/com.amazon.firebat (userId=0)
+      ownerPid=10871, ownerUid=10108, userId=0
+      package=com.amazon.firebat
+      launchIntent=null
+      mediaButtonReceiver=null
+      active=false
+      flags=3
+      rating type=0
+      controllers: 0
+      state=PlaybackState {state=0, position=0, buffered position=0, speed=0.0, updated=0, actions=1049455, custom actions=[], active item id=-1, error=null}
+      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_UNKNOWN flags=0x800 tags= bundle=null
+      volumeType=1, controlType=2, max=0, current=0
+      metadata: null
+      queueTitle=null, size=0
+Audio playback (lastly played comes first)
+  uid=10011 packages=org.videolan.vlc 
+45190.43 27142.33

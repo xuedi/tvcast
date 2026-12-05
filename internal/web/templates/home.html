@@ -1,0 +1,7 @@
+{{define "content"}}
+{{range $r := .Rows}}<section>
+  <h2>{{.Title}}{{with .More}} <a class="more" href="{{.}}">all {{$r.Total}} →</a>{{end}}</h2>
+  {{template "grid" .Items}}
+</section>
+{{else}}<p>FileFin has nothing to show yet.</p>{{end}}
+{{end}}

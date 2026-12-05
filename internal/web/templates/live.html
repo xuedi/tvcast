@@ -1,0 +1,10 @@
+{{define "content"}}<section class="livepage">
+<h1>Live</h1>
+{{with .Channels}}<form action="play" method="post" class="channels">
+  {{range $i, $c := .}}<button name="channel" value="{{$i}}">▶ {{$c.Title}}</button>
+  {{end}}
+</form>
+<p class="help">Plays on the TV through tvcast. Live TV has no pause or seeking: Stop it, and start the channel again here whenever you like.</p>
+{{else}}<p>No channels yet. Add them in <a href="settings#channels">Settings</a>: a title and the stream's URL each,
+or the German public channels (ARD, ZDF, arte and the regional ones) with one button there.</p>{{end}}
+</section>{{end}}

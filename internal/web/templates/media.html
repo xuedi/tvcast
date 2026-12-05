@@ -1,0 +1,31 @@
+{{define "content"}}{{with .Media}}
+<article class="media{{if not .HasPoster}} bare{{end}}">
+  {{if .HasPoster}}<img class="poster" src="poster?id={{.ID}}&amp;size=detail" alt="">{{end}}
+  <div>
+    <h1>{{.Title}}{{if .Year}} <span class="y">({{.Year}})</span>{{end}}{{if .Watched}} <span class="y">✓</span>{{end}}</h1>
+    {{with .Genres}}<p class="genres">{{range $i, $g := .}}{{if $i}} · {{end}}{{$g}}{{end}}</p>{{end}}
+  </div>
+  {{if .Plot}}<p class="plot">{{.Plot}}</p>{{else if .Description}}<p class="plot">{{.Description}}</p>{{end}}
+</article>
+{{end}}
+<form action="play" method="post" class="playform">
+<input type="hidden" name="id" value="{{.Media.ID}}">
+{{with .Subs}}<label class="subsel">Subtitles
+  <select name="sub">
+    <option value=""{{if not $.Sub}} selected{{end}}>Off</option>
+    {{range .}}<option value="{{.Lang}}"{{if eq .Lang $.Sub}} selected{{end}}>{{.Name}}</option>
+    {{end}}</select></label>{{end}}
+{{if gt (len .Files) 1}}<label class="auto"><input type="checkbox" name="auto" value="1"> Then the next episodes by themselves (up to 3)</label>{{end}}
+<ul class="files">
+{{range .Files}}<li{{if .Resume}} class="resume"{{end}}>
+  <span class="label">{{.Label}}</span>
+  <span class="n">{{size .Size}}{{if .Transcode}} · HLS{{end}}{{if .Watched}} · ✓{{end}}</span>
+  <span class="play">
+    {{if .Resume}}<button name="play" value="{{.Index}}:resume">▶ Resume {{clock .Resume}}</button>
+    <button name="play" value="{{.Index}}:start" class="second">From start</button>
+    {{else}}<button name="play" value="{{.Index}}:start">▶ Play</button>{{end}}
+  </span>
+</li>
+{{end}}</ul>
+</form>
+{{end}}

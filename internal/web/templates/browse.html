@@ -1,0 +1,7 @@
+{{define "content"}}
+<p class="crumbs"><a href="browse">Categories</a>{{range .Crumbs}} / <a href="browse?id={{.ID}}">{{.Display}}</a>{{end}}</p>
+{{with .Cats}}<ul class="cats">
+{{range .}}<li><a href="browse?id={{.ID}}"><span>{{.Display}}</span>{{if .Media}} <span class="n">{{.Media}}</span>{{end}}</a></li>
+{{end}}</ul>{{end}}
+{{with .Items}}{{template "grid" .}}{{end}}
+{{end}}

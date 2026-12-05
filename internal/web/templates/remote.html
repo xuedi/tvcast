@@ -1,0 +1,28 @@
+{{define "content"}}<section class="remotepage">
+{{with .Back}}<a class="back" href="media?id={{.ID}}">← {{.Title}}</a>{{end}}
+{{if .BackLive}}<a class="back" href="live">← Live channels</a>{{end}}
+{{template "now" .Now}}
+<form action="key" method="post" class="remote pad">
+  <input type="hidden" name="from" value="remote">
+  {{if not .LiveNow}}<button name="k" value="back300" class="second">−5 min</button>
+  <button name="k" value="back30" class="second">−30 s</button>
+  <button name="k" value="fwd30" class="second">+30 s</button>
+  <button name="k" value="fwd300" class="second">+5 min</button>{{end}}
+  {{if not .LiveNow}}<button name="k" value="playpause" class="big">⏯ Play / Pause</button>{{end}}
+  <button name="k" value="voldown" class="second vol" aria-label="Volume down">🔉 −</button>
+  <button name="k" value="mute" class="second vol" aria-label="Mute">🔇</button>
+  <button name="k" value="volup" class="second vol" aria-label="Volume up">🔊 +</button>
+  <button name="k" value="wake" class="second wake" title="Wakes the TV from standby">TV on</button>
+  <button formaction="stop" class="stopb">■ Stop</button>
+  {{with .Next}}<button formaction="next" class="second nextb" data-reload title="Plays the next episode from its start">⏭ Next episode: {{.}}</button>{{end}}
+</form>
+{{with .Subs}}<form action="subtitle" method="post" class="remote subform">
+  <label class="subsel">Subtitles
+    <select name="sub" data-send>
+      <option value=""{{if not $.Sub}} selected{{end}}>Off</option>
+      {{range .}}<option value="{{.Lang}}"{{if eq .Lang $.Sub}} selected{{end}}>{{.Name}}</option>
+      {{end}}</select></label>
+  <button class="second set" title="Starts the same place again with this subtitle">Set</button>
+</form>{{end}}
+</section>
+{{end}}

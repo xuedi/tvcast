@@ -1,0 +1,8 @@
+{{define "now"}}<p class="now{{if .Err}} err{{end}}"{{if and .Playing (not .Live)}} data-ms="{{.Position}}"{{end}}{{if not (or .Err .DryRun)}} data-vol="{{.Volume}}"{{end}} aria-live="polite">
+{{- if .Err}}{{.Err}}
+{{- else if .DryRun}}Dry run: the TV is not read.
+{{- else}}{{if .Active}}<span class="st">{{if .Playing}}▶{{else}}❚❚{{end}}</span> {{if .Media}}<a class="ti" href="media?id={{.Media}}">{{or .Title "VLC"}}</a>{{else}}<span class="ti">{{or .Title "VLC"}}</span>{{end}} {{with .Sub}}<span class="sub" title="Subtitles">{{.}}</span> {{end}}{{if .Live}}<span class="livetag">Live</span>{{else}}<span class="pos">{{ms .Position}}</span>{{if .Length}}<span class="len"> / {{ms .Length}}</span>{{end}}{{end}}{{else}}Nothing playing.{{end}}
+{{with .SubNote}}<span class="auto">{{.}}</span>{{end}}
+{{with .Autoplay}}<span class="auto">{{.}}</span>{{end}}
+<span class="vol">{{if .Muted}}🔇 muted{{else}}🔊 {{.Volume}}{{end}}</span>{{end -}}
+</p>{{end}}

@@ -1,0 +1,257 @@
+// Package player plays on the TV: a file of a FileFin item or a live channel, as a new session
+// that ends the last one. It issues the relay ticket VLC plays from, puts the subtitle on the TV
+// as a file, starts VLC, and follows the play (internal/session). It also plays the next
+// episode, on a press or by itself after a natural end, switches the subtitle of what plays, and
+// stops. The page (internal/web) only asks for these.
+package player
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/xuedi/tvcast/internal/config"
+	"github.com/xuedi/tvcast/internal/filefin"
+	"github.com/xuedi/tvcast/internal/session"
+	"github.com/xuedi/tvcast/internal/tv"
+)
+
+// Library is the FileFin the player reads and writes (filefin.Client).
+type Library interface {
+	Media(ctx context.Context, id string) (*filefin.Media, error)
+	SubtitleFile(ctx context.Context, id string, n, k int) ([]byte, error)
+	SetSubtitle(ctx context.Context, id, lang string) error
+}
+
+// TV is what the player sends to the TV (tv.TV).
+type TV interface {
+	Play(ctx context.Context, url, mime, title string, position int64, sub string) error
+	Push(ctx context.Context, data []byte, name string) (string, error)
+	Clean(ctx context.Context) error
+	Stop(ctx context.Context) error
+	State(ctx context.Context) (tv.State, error)
+	Live(ctx context.Context) (tv.State, error)
+}
+
+// Tickets are the relay's (relay.Relay).
+type Tickets interface {
+	Issue(mediaID string, file int) string
+	IssueLive(channelURL string) (ticket, path string, err error)
+	RevokeAll()
+	Keep(ticket string)
+}
+
+// Sessions follow the plays (session.Manager).
+type Sessions interface {
+	Replace(ctx context.Context)
+	Start(s session.Session)
+	StopAsked()
+	Status() (session.Status, bool)
+	Switch(ticket, lang, name string, on bool) bool
+}
+
+// Player plays on the TV. Set gives it the address the TV reaches tvcast at.
+type Player struct {
+	Lib      Library
+	TV       TV
+	Tickets  Tickets
+	Sessions Sessions
+	Log      *slog.Logger
+
+	mu        sync.Mutex
+	publicURL string    // how the TV reaches tvcast, no trailing slash
+	dryRun    bool      // store no subtitle language in FileFin
+	changed   time.Time // the last play or subtitle switch sent to VLC
+}
+
+var (
+	ErrNoNext  = errors.New("there is no next episode")
+	ErrTooSoon = errors.New("the TV is still starting the last change")
+)
+
+// SwitchGap is the least time between a play or switch and the next switch. A switch sent while
+// VLC is still opening the last one restarts the file at 0:00 (VLC 3.7 on Fire OS 8: 4 s after
+// failed, 11 s after worked).
+var SwitchGap = 10 * time.Second
+
+// AutoplayMax is how many episodes may follow a play by themselves.
+const AutoplayMax = session.AutoplayMax
+
+// Set takes the settings the player needs.
+func (p *Player) Set(publicURL string, dryRun bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.publicURL, p.dryRun = strings.TrimSuffix(publicURL, "/"), dryRun
+}
+
+// Settings are the address for the TV and the dry run, as Set gave them.
+func (p *Player) Settings() (publicURL string, dryRun bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.publicURL, p.dryRun
+}
+
+// sent notes that VLC was just sent a play or a switch.
+func (p *Player) sent() {
+	p.mu.Lock()
+	p.changed = time.Now()
+	p.mu.Unlock()
+}
+
+// Play plays file f of m on the TV from position (ms) as a new session, ending the last one.
+// autoplay is how many episodes may follow by themselves, chain how many already did; lang is the
+// subtitle language ("" = off). The note says why a subtitle asked for is not shown.
+func (p *Player) Play(ctx context.Context, m *filefin.Media, f filefin.File, position int64, autoplay, chain int, lang string) (string, error) {
+	title := m.Title
+	if l := Label(m, f); l != "Film" {
+		title += " " + l
+	}
+	p.Sessions.Replace(ctx) // its stop report, at the position VLC is at now
+	p.Tickets.RevokeAll()   // the TV plays one thing; the last stream ends here
+	t := p.Tickets.Issue(m.ID, f.Index)
+	stream, mime := p.stream(t, m, f)
+	p.Log.Info("player: play asked", "media", m.ID, "title", title, "file", f.Index, "hls", f.Transcode,
+		"position_ms", position, "autoplay", autoplay, "chain", chain, "lang", lang)
+	sub, note := p.subtitleFor(ctx, m, f, lang, t)
+	if err := p.TV.Play(ctx, stream, mime, title, position, sub); err != nil {
+		p.Tickets.RevokeAll()
+		return "", err
+	}
+	p.sent()
+	next := ""
+	if nf, ok := NextFile(m, f.Index); ok {
+		next = Label(m, nf)
+	}
+	p.Sessions.Start(session.Session{Media: m.ID, Title: m.Title, File: f.Index, Label: Label(m, f), Next: next,
+		Sent: title, Ticket: t, Length: m.Length(f.Index), Autoplay: autoplay, Chain: chain,
+		Lang: lang, SubName: LangName(m, lang), SubOn: sub != ""})
+	return note, nil
+}
+
+// stream is the relay URL VLC plays file f of m from on ticket t, and its type.
+func (p *Player) stream(t string, m *filefin.Media, f filefin.File) (string, string) {
+	pub, _ := p.Settings()
+	stream := fmt.Sprintf("%s/s/%s/api/media/%s/file/%d", pub, t, m.ID, f.Index)
+	if f.Transcode { // FileFin would 307 there; VLC gets the playlist and its type directly
+		return stream + "/hls/index.m3u8", "application/vnd.apple.mpegurl"
+	}
+	return stream, "video/*"
+}
+
+// PlayLive plays ch on the TV as a new session, ending the last one. It reports nothing to
+// FileFin and has no next episode.
+func (p *Player) PlayLive(ctx context.Context, ch config.Channel) error {
+	p.Sessions.Replace(ctx)
+	p.Tickets.RevokeAll()
+	t, path, err := p.Tickets.IssueLive(ch.URL)
+	if err != nil {
+		return err
+	}
+	pub, _ := p.Settings()
+	stream, mime := pub+"/s/"+t+"/"+path, "video/*"
+	if pth, _, _ := strings.Cut(path, "?"); strings.HasSuffix(strings.ToLower(pth), ".m3u8") {
+		mime = "application/vnd.apple.mpegurl"
+	}
+	p.Log.Info("player: live play asked", "channel", ch.Title, "url", ch.URL)
+	p.clean(ctx) // a play without a subtitle: the last one's file goes
+	if err := p.TV.Play(ctx, stream, mime, ch.Title, 0, ""); err != nil {
+		p.Tickets.RevokeAll()
+		return err
+	}
+	p.sent()
+	p.Sessions.Start(session.Session{Title: ch.Title, Label: "Live", Sent: ch.Title, Ticket: t, Live: true})
+	return nil
+}
+
+// Stop stops what plays and ends its session and its stream; the subtitle file goes too.
+func (p *Player) Stop(ctx context.Context) error {
+	p.Sessions.StopAsked()
+	err := p.TV.Stop(ctx)
+	p.Tickets.RevokeAll()
+	if err == nil {
+		p.clean(ctx)
+	}
+	return err
+}
+
+// Next plays the episode after the session's (the running one, or the last one that ended), from
+// its start. With autoplay on, the row starts over at AutoplayMax.
+func (p *Player) Next(ctx context.Context) error {
+	st, ok := p.Sessions.Status()
+	if !ok || st.Next == "" {
+		return ErrNoNext
+	}
+	m, err := p.Lib.Media(ctx, st.Media)
+	if err != nil {
+		return err
+	}
+	nf, ok := NextFile(m, st.File)
+	if !ok {
+		return ErrNoNext
+	}
+	autoplay := 0
+	if st.Autoplay > 0 || st.Chain > 0 {
+		autoplay = AutoplayMax
+	}
+	p.Log.Info("player: next episode asked", "media", m.ID, "from", st.Label, "next", Label(m, nf), "lang", st.Lang)
+	_, err = p.Play(ctx, m, nf, 0, autoplay, 0, st.Lang)
+	return err
+}
+
+// Autoplay starts the next episode after a natural end of prev (session.Manager.OnEnded), as
+// the play that switched it on asked for, unless VLC is already playing something else.
+func (p *Player) Autoplay(prev session.Session) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if st, err := p.TV.State(ctx); err != nil || st.Active() {
+		p.Log.Info("player: autoplay skipped, the TV plays something or does not answer", "media", prev.Media, "err", err)
+		return
+	}
+	m, err := p.Lib.Media(ctx, prev.Media)
+	if err != nil {
+		p.Log.Warn("player: autoplay: reading the media failed", "media", prev.Media, "err", err)
+		return
+	}
+	nf, ok := NextFile(m, prev.File)
+	if !ok {
+		return
+	}
+	p.Log.Info("player: autoplay", "media", m.ID, "next", Label(m, nf), "count", prev.Chain+1, "of", AutoplayMax)
+	if _, err := p.Play(ctx, m, nf, 0, prev.Autoplay-1, prev.Chain+1, prev.Lang); err != nil {
+		p.Log.Warn("player: autoplay failed", "media", m.ID, "err", err)
+	}
+}
+
+// Label names a file on the media page and in VLC: S01E02 for an episode, else its name.
+func Label(m *filefin.Media, f filefin.File) string {
+	switch {
+	case f.Season > 0 || f.Episode > 0:
+		return fmt.Sprintf("S%02dE%02d", f.Season, f.Episode)
+	case len(m.Files) > 1:
+		return f.Name
+	}
+	return "Film"
+}
+
+// NextFile is the file after n in FileFin's episode order (by season, then episode, like its
+// player's list); false after the last one.
+func NextFile(m *filefin.Media, n int) (filefin.File, bool) {
+	files := slices.Clone(m.Files)
+	slices.SortStableFunc(files, func(a, b filefin.File) int {
+		if a.Season != b.Season {
+			return a.Season - b.Season
+		}
+		return a.Episode - b.Episode
+	})
+	for i, f := range files {
+		if f.Index == n && i+1 < len(files) {
+			return files[i+1], true
+		}
+	}
+	return filefin.File{}, false
+}
