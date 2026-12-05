@@ -23,7 +23,7 @@ func TestCauses(t *testing.T) {
 		"unauthorized":   {[]string{"already connected to tv:5555", "ERR:error: device unauthorized.\nThis adb server's $ADB_VENDOR_KEYS is not set\nTry 'adb kill-server' if that seems wrong.\nOtherwise check for a confirmation dialog on your device."}, KeyRefused},
 		"offline twice":  {[]string{"already connected to tv:5555", "ERR:error: device offline", "disconnected tv:5555", "connected to tv:5555", "ERR:error: device offline"}, Offline},
 		"offline, gone":  {[]string{"already connected to tv:5555", "ERR:error: device offline", "disconnected tv:5555", "failed to connect to 'tv:5555': No route to host"}, Unreachable},
-		"vlc missing":    {[]string{"connected to tv:5555", "Starting: Intent { act=android.intent.action.VIEW }\nError: Activity class {org.videolan.vlc/org.videolan.vlc.gui.video.VideoPlayerActivity} does not exist."}, NoVLC},
+		"vlc missing":    {[]string{"connected to tv:5555", "Starting: Intent { act=android.intent.action.VIEW }\nError type 3\nError: Activity class {org.videolan.vlc/org.videolan.vlc.gui.video.VideoPlayerActivity} does not exist."}, NoVLC},
 		"something else": {[]string{"failed to connect to 'tv:5555': Bad things"}, ""},
 	} {
 		var calls []call
@@ -41,7 +41,7 @@ func TestCauses(t *testing.T) {
 			t.Errorf("%s: adb's line lost: %v", name, err)
 		case tc.want != "" && (!ok || p.Cause != tc.want):
 			t.Errorf("%s: %v, want %s", name, err, tc.want)
-		case ok && (p.Title == "" || len(p.Steps) == 0 || p.Detail == ""):
+		case ok && (p.Title == "" || len(p.Steps) == 0 || p.Detail == "" || strings.HasPrefix(p.Detail, "Error type")):
 			t.Errorf("%s: %+v lacks a title, steps or adb's line", name, p)
 		}
 		if len(calls) != len(tc.answers) {

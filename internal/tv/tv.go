@@ -253,10 +253,16 @@ func (t *TV) exec(ctx context.Context, args ...string) ([]byte, error) {
 	return run(ctx, t.conf().ADB, args...)
 }
 
+// errorType is am's number line before its message ("Error type 3"): it says nothing.
+var errorType = regexp.MustCompile(`^Error type \d+$`)
+
 // firstLine is the line of adb's answer that says what went wrong, else err, else the first.
 func firstLine(answer string, err error) string {
 	for _, l := range strings.Split(answer, "\n") {
 		l = strings.TrimSpace(l)
+		if errorType.MatchString(l) {
+			continue
+		}
 		if ll := strings.ToLower(l); strings.Contains(ll, "error") || strings.Contains(ll, "failed") || strings.Contains(ll, "unauthorized") {
 			return l
 		}

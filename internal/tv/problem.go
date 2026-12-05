@@ -9,7 +9,8 @@ package tv
 //   - the key not accepted: "failed to authenticate to <tv>" on connect, or "error: device
 //     unauthorized." on the shell;
 //   - a connection gone stale: "error: device offline";
-//   - VLC not installed: am start's "Error: Activity class {…} does not exist.";
+//   - VLC not installed: am start's "Error type 3", then "Error: Activity class {…} does not
+//     exist.", exit status 0;
 //   - adb not installed: exec's "executable file not found".
 // In standby the TV still answers ADB, so standby is not one of them.
 
