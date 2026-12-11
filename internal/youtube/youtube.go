@@ -17,7 +17,9 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -61,10 +63,35 @@ type Runner func(ctx context.Context, bin string, args ...string) (stdout, stder
 func execRun(ctx context.Context, bin string, args ...string) ([]byte, []byte, error) {
 	var out, errb bytes.Buffer
 	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = Env(os.Environ(), bin)
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	cmd.WaitDelay = 2 * time.Second
 	err := cmd.Run()
 	return out.Bytes(), errb.Bytes(), err
+}
+
+// Env is env with the folder of bin, when bin is a path, first on the PATH: yt-dlp looks for
+// Deno on the PATH, and a service's PATH often lacks ~/.local/bin, where both may be.
+func Env(env []string, bin string) []string {
+	if !strings.Contains(bin, "/") {
+		return env
+	}
+	dir, err := filepath.Abs(filepath.Dir(bin))
+	if err != nil {
+		return env
+	}
+	out := make([]string, 0, len(env)+1)
+	found := false
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, "PATH="); ok {
+			e, found = "PATH="+dir+string(os.PathListSeparator)+v, true
+		}
+		out = append(out, e)
+	}
+	if !found {
+		out = append(out, "PATH="+dir)
+	}
+	return out
 }
 
 // Resolver asks yt-dlp. Set gives it the program and the highest quality; without a program

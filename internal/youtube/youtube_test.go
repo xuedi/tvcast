@@ -177,3 +177,16 @@ func TestAllowedAndCleanTitle(t *testing.T) {
 		t.Error("an empty title")
 	}
 }
+
+func TestEnvPutsTheProgramsFolderFirst(t *testing.T) {
+	env := []string{"HOME=/home/u", "PATH=/usr/bin"}
+	if got := Env(env, "yt-dlp"); strings.Join(got, " ") != "HOME=/home/u PATH=/usr/bin" {
+		t.Errorf("from PATH: %v", got)
+	}
+	if got := Env(env, "/home/u/.local/bin/yt-dlp"); strings.Join(got, " ") != "HOME=/home/u PATH=/home/u/.local/bin:/usr/bin" {
+		t.Errorf("a path: %v", got)
+	}
+	if got := Env([]string{"HOME=/h"}, "/opt/y/yt-dlp"); strings.Join(got, " ") != "HOME=/h PATH=/opt/y" {
+		t.Errorf("no PATH: %v", got)
+	}
+}

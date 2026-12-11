@@ -26,8 +26,10 @@ the one it uses by default.
 - **The release binaries** need no root and update themselves: `yt-dlp_linux` (amd64) or
   `yt-dlp_linux_aarch64` (arm64) from yt-dlp's
   [releases](https://github.com/yt-dlp/yt-dlp/releases), Deno from its
-  [releases](https://github.com/denoland/deno/releases), both into `~/.local/bin`. Then
-  `yt-dlp -U` and `deno upgrade` keep them current.
+  [releases](https://github.com/denoland/deno/releases), both into `~/.local/bin`, and the yt-dlp
+  program on Settings as its full path. tvcast puts that folder first on the `PATH` it runs
+  yt-dlp with, so yt-dlp finds Deno next to it even when the service's `PATH` lacks
+  `~/.local/bin`. Then `yt-dlp -U` and `deno upgrade` keep them current.
 - **Or your distribution's packages** (Arch: `yt-dlp` and `deno`), if they are recent: an old
   yt-dlp fails on YouTube sooner or later.
 
