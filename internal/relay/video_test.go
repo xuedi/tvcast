@@ -143,3 +143,41 @@ func TestVideoThroughTheRelay(t *testing.T) {
 		}
 	}
 }
+
+// YouTube lists auto-dubbed audio next to the original, none of them default: each group keeps
+// only the original, marked default.
+func TestFilterMasterDubbedAudio(t *testing.T) {
+	const dub = `ChQKBWFjb250EgtkdWJiZWQtYXV0bwoNCgRsYW5nEgVlbi1VUw` // acont=dubbed-auto, lang=en-US
+	const orig = `ChEKBWFjb250EghvcmlnaW5hbAoNCgRsYW5nEgVkZS1ERQ`    // acont=original, lang=de-DE
+	in := "#EXTM3U\n#EXT-X-INDEPENDENT-SEGMENTS\n" +
+		`#EXT-X-MEDIA:URI="https://m.example/a/233-en.m3u8",TYPE=AUDIO,GROUP-ID="233",LANGUAGE="en-US",NAME="American English - dubbed-auto",YT-EXT-XTAGS="` + dub + `",DEFAULT=NO,AUTOSELECT=YES` + "\n" +
+		`#EXT-X-MEDIA:URI="https://m.example/a/233-de.m3u8",TYPE=AUDIO,GROUP-ID="233",LANGUAGE="de-DE",NAME="Deutsch (Deutschland) - original",YT-EXT-XTAGS="` + orig + `",DEFAULT=NO,AUTOSELECT=YES` + "\n" +
+		`#EXT-X-MEDIA:URI="https://m.example/a/234-en.m3u8",TYPE=AUDIO,GROUP-ID="234",LANGUAGE="en-US",NAME="American English - dubbed-auto",YT-EXT-XTAGS="` + dub + `",DEFAULT=NO,AUTOSELECT=YES` + "\r\n" +
+		`#EXT-X-MEDIA:URI="https://m.example/a/234-de.m3u8",TYPE=AUDIO,GROUP-ID="234",LANGUAGE="de-DE",NAME="Deutsch (Deutschland) - original",DEFAULT=NO,AUTOSELECT=YES` + "\r\n" +
+		`#EXT-X-MEDIA:URI="https://m.example/a/235-fr.m3u8",TYPE=AUDIO,GROUP-ID="235",NAME="Français",AUTOSELECT=YES` + "\n" +
+		`#EXT-X-MEDIA:URI="https://m.example/a/235-it.m3u8",TYPE=AUDIO,GROUP-ID="235",NAME="Italiano",AUTOSELECT=YES` + "\n" +
+		`#EXT-X-MEDIA:URI="https://m.example/s/en.m3u8",TYPE=SUBTITLES,GROUP-ID="s",NAME="English"` + "\n" +
+		`#EXT-X-STREAM-INF:BANDWIDTH=169864,CODECS="avc1.4D400C,mp4a.40.5",RESOLUTION=256x144,AUDIO="233"` + "\nhttps://m.example/v/269.m3u8\n" +
+		`#EXT-X-STREAM-INF:BANDWIDTH=3801024,CODECS="avc1.4D4020,mp4a.40.2",RESOLUTION=1280x720,AUDIO="234"` + "\nhttps://m.example/v/311.m3u8\n" +
+		`#EXT-X-STREAM-INF:BANDWIDTH=3801025,CODECS="avc1.4D4020,mp4a.40.2",RESOLUTION=1280x720,AUDIO="235"` + "\nhttps://m.example/v/312.m3u8\n"
+	out := FilterMaster(in, 1080)
+	for _, gone := range []string{"233-en", "234-en", "235-it"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("%s kept:\n%s", gone, out)
+		}
+	}
+	for _, kept := range []string{
+		`233-de.m3u8",TYPE=AUDIO,GROUP-ID="233",LANGUAGE="de-DE",NAME="Deutsch (Deutschland) - original",YT-EXT-XTAGS="` + orig + `",DEFAULT=YES,AUTOSELECT=YES` + "\n",
+		`NAME="Deutsch (Deutschland) - original",DEFAULT=YES,AUTOSELECT=YES` + "\r\n", // by its name
+		`235-fr.m3u8",TYPE=AUDIO,GROUP-ID="235",NAME="Français",AUTOSELECT=YES,DEFAULT=YES` + "\n",
+		"/s/en.m3u8", "/v/269.m3u8", "/v/311.m3u8", "/v/312.m3u8",
+	} {
+		if !strings.Contains(out, kept) {
+			t.Errorf("missing %q:\n%s", kept, out)
+		}
+	}
+	// a single default rendition per group passes as it is
+	if yt := ytMaster("https://m.example"); !strings.Contains(FilterMaster(yt, 1080), `GROUP-ID="234",NAME="Default",DEFAULT=YES,AUTOSELECT=YES`+"\n") {
+		t.Error("changed a default rendition")
+	}
+}

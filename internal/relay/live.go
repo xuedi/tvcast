@@ -18,8 +18,10 @@ package relay
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -29,6 +31,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -310,19 +313,32 @@ func (r *Relay) allowHosts(id string, origins ...string) {
 // at most maxHeight (portrait videos count by their width), with their I-frame lists. A variant
 // without a resolution stays. A media playlist, or a master where no variant would be left, comes
 // back unchanged.
+//
+// Each audio group keeps one rendition, marked DEFAULT=YES: the original language, else the
+// default one, else the first. YouTube lists auto-dubbed tracks next to the original with none of
+// them default, and VLC on the TV then aborts within seconds (an assertion in its HLS demuxer);
+// with dozens of dubs the master is also too long for VLC to recognise it as HLS at all.
 func FilterMaster(pl string, maxHeight int) string {
 	if !strings.Contains(pl, "#EXT-X-STREAM-INF") {
 		return pl
 	}
 	lines := strings.SplitAfter(pl, "\n")
+	audio := chooseAudio(lines)
 	var b strings.Builder
 	kept, skipURI := 0, false
-	for _, line := range lines {
+	for i, line := range lines {
 		l := strings.TrimSpace(line)
 		switch {
 		case skipURI && l != "" && !strings.HasPrefix(l, "#"):
 			skipURI = false
 			continue
+		case strings.HasPrefix(l, "#EXT-X-MEDIA:"):
+			if group, ok := audioGroup(l); ok {
+				if audio[group] != i {
+					continue
+				}
+				line = markDefault(l) + line[len(strings.TrimRight(line, "\r\n")):]
+			}
 		case strings.HasPrefix(l, "#EXT-X-STREAM-INF:"):
 			if !variantFits(l, maxHeight) {
 				skipURI = true
@@ -341,6 +357,69 @@ func FilterMaster(pl string, maxHeight int) string {
 	}
 	return b.String()
 }
+
+// audioGroup is the GROUP-ID of an EXT-X-MEDIA line of TYPE=AUDIO.
+func audioGroup(tag string) (string, bool) {
+	if t, _ := attr(tag, "TYPE"); t != "AUDIO" {
+		return "", false
+	}
+	return attr(tag, "GROUP-ID")
+}
+
+// chooseAudio is, for each audio group, the line index of the rendition to keep: the original
+// language, else the DEFAULT=YES one, else the first.
+func chooseAudio(lines []string) map[string]int {
+	const first, dflt, original = 1, 2, 3
+	pick, rank := map[string]int{}, map[string]int{}
+	for i, line := range lines {
+		l := strings.TrimSpace(line)
+		if !strings.HasPrefix(l, "#EXT-X-MEDIA:") {
+			continue
+		}
+		group, ok := audioGroup(l)
+		if !ok {
+			continue
+		}
+		r := first
+		if v, _ := attr(l, "DEFAULT"); v == "YES" {
+			r = dflt
+		}
+		if originalAudio(l) {
+			r = original
+		}
+		if r > rank[group] {
+			pick[group], rank[group] = i, r
+		}
+	}
+	return pick
+}
+
+// originalAudio: YouTube marks the rendition in the original language, in YT-EXT-XTAGS (base64 of
+// "acont" = "original") and at the end of its NAME.
+func originalAudio(tag string) bool {
+	if x, ok := attr(tag, "YT-EXT-XTAGS"); ok {
+		for _, enc := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding, base64.StdEncoding, base64.URLEncoding} {
+			if b, err := enc.DecodeString(x); err == nil {
+				if bytes.Contains(b, []byte("acont")) {
+					return bytes.Contains(b, []byte("original"))
+				}
+				break
+			}
+		}
+	}
+	name, _ := attr(tag, "NAME")
+	return strings.HasSuffix(strings.ToLower(name), "original")
+}
+
+// markDefault sets DEFAULT=YES on a tag line.
+func markDefault(tag string) string {
+	if _, ok := attr(tag, "DEFAULT"); !ok {
+		return tag + ",DEFAULT=YES"
+	}
+	return defaultAttr.ReplaceAllString(tag, "${1}DEFAULT=YES")
+}
+
+var defaultAttr = regexp.MustCompile(`([:,])DEFAULT=[A-Z]+`)
 
 // variantFits: a variant tag's CODECS has H.264 video (or names no video codec) and its
 // RESOLUTION's shorter side is at most maxHeight.

@@ -47,7 +47,8 @@ naming an audio track. VLC plays a variant and its audio together, so nothing is
 converted on tvcast's machine. tvcast cuts the playlist to the **H.264 variants up to the highest
 quality** set: every TV decodes H.264 in hardware, and VLC would otherwise climb to 4K VP9 and
 first read every variant's playlist. VLC picks among the rest by the network, as it does for live
-channels. Without an HLS playlist (rare), tvcast takes the best plain stream with sound and
+channels. Of the **audio tracks** only the original language stays: YouTube lists auto-dubbed
+tracks next to it, none marked as the default, and VLC on Android aborts on such a playlist. Without an HLS playlist (rare), tvcast takes the best plain stream with sound and
 picture in one file, which YouTube offers at 360p.
 
 While a video plays, Now playing shows its title and position; pause, seeking, volume and Stop
@@ -85,7 +86,9 @@ passed to VLC), with three differences:
 
 - **Only YouTube's hosts** pass (`googlevideo.com`, `youtube.com`, https only), whatever a
   playlist or a redirect names, and never a local address.
-- **The master playlist is cut** to the H.264 variants up to the highest quality.
+- **The master playlist is cut** to the H.264 variants up to the highest quality, and each
+  audio group to one track, the original language (else the default, else the first), marked
+  `DEFAULT=YES`.
 - **A recording is passed whole**, not trimmed like a live window; its length (the sum of the
   media playlist's `#EXTINF`) goes to the session.
 
