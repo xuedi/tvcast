@@ -42,9 +42,12 @@ type ticket struct {
 	file    int
 	expires time.Time
 
-	live    bool            // a live channel (live.go), not a FileFin file
+	live    bool            // a live channel or a web video (live.go), not a FileFin file
 	private bool            // the channel's own host is local: its stream may be
 	hosts   map[string]bool // live: the origins it may pass; read and grown under Relay.mu
+
+	domains   []string // a web video: only hosts under these may be passed
+	maxHeight int      // a web video: the HLS master is cut to H.264 variants up to this
 
 	length int64  // ms, from the HLS playlist; 0 = not seen
 	reads  uint64 // responses begun, so only the latest one sets eof
@@ -114,6 +117,7 @@ type Relay struct {
 	allow func(ip string) bool // nil: every client
 	now   func() time.Time
 	retry time.Duration // the wait between asks for a segment FileFin has not made yet
+	web   *http.Client  // tests: the client for web videos (nil = the public one)
 
 	mu      sync.Mutex
 	tickets map[string]*ticket

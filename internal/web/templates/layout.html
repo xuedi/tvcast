@@ -12,7 +12,8 @@
   <nav>
     <a href="./" class="brand">tvcast</a>
     {{if not .Setup}}<a href="browse">Categories</a>
-    <a href="live">Live</a>{{end}}
+    <a href="live">Live</a>
+    {{if .YouTube}}<a href="youtube" class="ytl" title="YouTube" aria-label="YouTube"><span class="wide">YouTube</span><span class="narrow" aria-hidden="true">YT</span></a>{{end}}{{end}}
     <a href="settings" class="settingsl" title="Settings" aria-label="Settings"><span class="wide">Settings</span><span class="narrow" aria-hidden="true">⚙</span></a>
   </nav>
   {{if not .Setup}}<form action="search" method="get" class="find">

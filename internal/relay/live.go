@@ -41,11 +41,29 @@ const LivePrefix = "u/"
 // IssueLive makes a ticket for the stream at channelURL and returns its id and the path under it
 // VLC plays (the channel URL mirrored, LivePrefix…).
 func (r *Relay) IssueLive(channelURL string) (string, string, error) {
-	u, err := url.Parse(channelURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", "", fmt.Errorf("not an http(s) stream URL: %q", channelURL)
+	return r.issueMirror(channelURL, nil, 0)
+}
+
+// IssueVideo makes a ticket like IssueLive for a video from the web (YouTube, found by yt-dlp):
+// only hosts under domains pass, never a local one, and an HLS master playlist reaches VLC cut to
+// its H.264 variants whose picture's shorter side is at most maxHeight (VLC would otherwise climb
+// to the largest, 4K VP9 on YouTube, and read every variant's playlist before the first picture).
+func (r *Relay) IssueVideo(streamURL string, maxHeight int, domains []string) (string, string, error) {
+	if len(domains) == 0 {
+		return "", "", errors.New("a web video needs the domains it may come from")
 	}
-	private := privateHost(u.Hostname())
+	return r.issueMirror(streamURL, domains, maxHeight)
+}
+
+func (r *Relay) issueMirror(streamURL string, domains []string, maxHeight int) (string, string, error) {
+	u, err := url.Parse(streamURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", "", fmt.Errorf("not an http(s) stream URL: %q", streamURL)
+	}
+	if domains != nil && !inDomains(u.Hostname(), domains) {
+		return "", "", fmt.Errorf("the stream is not on %s", strings.Join(domains, " or "))
+	}
+	private := domains == nil && privateHost(u.Hostname())
 	b := make([]byte, 16)
 	rand.Read(b)
 	id := hex.EncodeToString(b)
@@ -57,8 +75,20 @@ func (r *Relay) IssueLive(channelURL string) (string, string, error) {
 			delete(r.tickets, k)
 		}
 	}
-	r.tickets[id] = &ticket{live: true, private: private, hosts: map[string]bool{origin(u): true}, expires: now.Add(Idle)}
+	r.tickets[id] = &ticket{live: true, private: private, hosts: map[string]bool{origin(u): true}, expires: now.Add(Idle),
+		domains: domains, maxHeight: maxHeight}
 	return id, mirror(u), nil
+}
+
+// inDomains: host is one of domains or under one.
+func inDomains(host string, domains []string) bool {
+	host = strings.ToLower(host)
+	for _, d := range domains {
+		if host == d || strings.HasSuffix(host, "."+d) {
+			return true
+		}
+	}
+	return false
 }
 
 // origin is scheme://host[:port], the unit a live ticket allows.
@@ -183,6 +213,8 @@ func (r *Relay) serveLive(w http.ResponseWriter, req *http.Request, id string, t
 	hc := publicClient
 	if t.private {
 		hc = privateClient
+	} else if t.domains != nil && r.web != nil {
+		hc = r.web
 	}
 	resp, err := hc.Do(ureq)
 	if err != nil {
@@ -219,7 +251,14 @@ func (r *Relay) serveLive(w http.ResponseWriter, req *http.Request, id string, t
 		w.Header().Del("Content-Length") // the rewrite changes it
 		var body io.Reader = resp.Body
 		if b, err := io.ReadAll(io.LimitReader(resp.Body, maxLivePlaylist+1)); err == nil && len(b) <= maxLivePlaylist {
-			body = strings.NewReader(TrimLive(string(b), LiveWindow))
+			pl := string(b)
+			if t.maxHeight > 0 {
+				pl = FilterMaster(pl, t.maxHeight)
+			}
+			if ms := PlaylistLength(pl); ms > 0 { // a recording: its length, for the session
+				r.note(id, func(t *ticket) { t.length = max(t.length, ms) })
+			}
+			body = strings.NewReader(TrimLive(pl, LiveWindow))
 		} else {
 			body = io.MultiReader(strings.NewReader(string(b)), resp.Body) // too long to trim: passed as it is
 		}
@@ -248,16 +287,119 @@ func (r *Relay) hostAllowed(id, o string) bool {
 	return ok && t.hosts[o]
 }
 
-// allowHosts adds origins a live ticket may pass.
+// allowHosts adds origins a live ticket may pass; for a web video only those under its domains.
 func (r *Relay) allowHosts(id string, origins ...string) {
 	if len(origins) == 0 {
 		return
 	}
 	r.note(id, func(t *ticket) {
 		for _, o := range origins {
+			if t.domains != nil {
+				u, err := url.Parse(o)
+				if err != nil || u.Scheme != "https" || !inDomains(u.Hostname(), t.domains) {
+					r.log.Warn("relay: a web video's playlist names a host outside its domains", "origin", o)
+					continue
+				}
+			}
 			t.hosts[o] = true
 		}
 	})
+}
+
+// FilterMaster cuts an HLS master playlist to its H.264 variants whose picture's shorter side is
+// at most maxHeight (portrait videos count by their width), with their I-frame lists. A variant
+// without a resolution stays. A media playlist, or a master where no variant would be left, comes
+// back unchanged.
+func FilterMaster(pl string, maxHeight int) string {
+	if !strings.Contains(pl, "#EXT-X-STREAM-INF") {
+		return pl
+	}
+	lines := strings.SplitAfter(pl, "\n")
+	var b strings.Builder
+	kept, skipURI := 0, false
+	for _, line := range lines {
+		l := strings.TrimSpace(line)
+		switch {
+		case skipURI && l != "" && !strings.HasPrefix(l, "#"):
+			skipURI = false
+			continue
+		case strings.HasPrefix(l, "#EXT-X-STREAM-INF:"):
+			if !variantFits(l, maxHeight) {
+				skipURI = true
+				continue
+			}
+			kept++
+		case strings.HasPrefix(l, "#EXT-X-I-FRAME-STREAM-INF:"):
+			if !variantFits(l, maxHeight) {
+				continue
+			}
+		}
+		b.WriteString(line)
+	}
+	if kept == 0 {
+		return pl
+	}
+	return b.String()
+}
+
+// variantFits: a variant tag's CODECS has H.264 video (or names no video codec) and its
+// RESOLUTION's shorter side is at most maxHeight.
+func variantFits(tag string, maxHeight int) bool {
+	if codecs, ok := attr(tag, "CODECS"); ok {
+		video := false
+		h264 := false
+		for _, c := range strings.Split(codecs, ",") {
+			c = strings.TrimSpace(c)
+			switch {
+			case strings.HasPrefix(c, "avc1") || strings.HasPrefix(c, "avc3"):
+				video, h264 = true, true
+			case !strings.HasPrefix(c, "mp4a") && !strings.HasPrefix(c, "ac-3") && !strings.HasPrefix(c, "ec-3") && !strings.HasPrefix(c, "opus"):
+				video = true
+			}
+		}
+		if video && !h264 {
+			return false
+		}
+	}
+	if res, ok := attr(tag, "RESOLUTION"); ok {
+		w, h, _ := strings.Cut(res, "x")
+		wi, err1 := strconv.Atoi(w)
+		hi, err2 := strconv.Atoi(h)
+		if err1 == nil && err2 == nil && min(wi, hi) > maxHeight {
+			return false
+		}
+	}
+	return true
+}
+
+// attr is an attribute's value in an HLS tag line, quoted or not.
+func attr(tag, name string) (string, bool) {
+	_, list, ok := strings.Cut(tag, ":")
+	if !ok {
+		return "", false
+	}
+	for list != "" {
+		k, rest, ok := strings.Cut(list, "=")
+		if !ok {
+			return "", false
+		}
+		var v string
+		if strings.HasPrefix(rest, `"`) {
+			end := strings.IndexByte(rest[1:], '"')
+			if end < 0 {
+				return "", false
+			}
+			v, rest = rest[1:end+1], rest[end+2:]
+		} else {
+			v, rest, _ = strings.Cut(rest, ",")
+			rest = "," + rest
+		}
+		if strings.TrimSpace(k) == name {
+			return v, true
+		}
+		list = strings.TrimPrefix(rest, ",")
+	}
+	return "", false
 }
 
 // isPlaylist: an HLS playlist, by its type or, for a server that types it loosely, its name.

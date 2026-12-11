@@ -30,6 +30,7 @@ import (
 	"github.com/xuedi/tvcast/internal/tv"
 	"github.com/xuedi/tvcast/internal/version"
 	"github.com/xuedi/tvcast/internal/web"
+	"github.com/xuedi/tvcast/internal/youtube"
 )
 
 func main() {
@@ -78,12 +79,14 @@ func run() error {
 	// The sessions report progress to FileFin; a dry run holds that back too, and logs it.
 	sessions := &session.Manager{TV: theTV, Lib: lib, Streams: rel, Log: log}
 	play := &player.Player{Lib: lib, TV: theTV, Tickets: rel, Sessions: sessions, Log: log}
+	videos := &youtube.Resolver{}
 	srv := &web.Server{
 		Lib:      lib,
 		TV:       theTV,
 		Sessions: sessions,
 		Player:   play,
 		Relay:    rel,
+		Videos:   videos,
 		Version:  version.Version,
 		Log:      log,
 		Path:     *path,
@@ -98,7 +101,9 @@ func run() error {
 		tvHost.Store(&h)
 		theTV.Set(tv.Conf{ADB: c.ADB, Addr: c.TV, Component: c.VLCComponent, DryRun: c.DryRun})
 		sessions.SetDryRun(c.DryRun)
-		log.Info("tvcast settings", "public_url", c.PublicURL, "tv", c.TV, "source", src.Name, "source_url", src.URL, "dry_run", c.DryRun)
+		videos.Set(c.YTDLP, c.YouTubeHeight())
+		log.Info("tvcast settings", "public_url", c.PublicURL, "tv", c.TV, "source", src.Name, "source_url", src.URL, "dry_run", c.DryRun,
+			"ytdlp", c.YTDLP, "youtube_max", c.YouTubeHeight())
 	}
 	srv.SetConfig(cfg)
 	srv.Apply = apply

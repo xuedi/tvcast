@@ -206,3 +206,39 @@ func TestPresets(t *testing.T) {
 		t.Error("all present still missing some")
 	}
 }
+
+func TestYouTube(t *testing.T) {
+	c, _, err := Load(write(t, good, 0o600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.YTDLP != "" || c.YouTubeHeight() != 1080 {
+		t.Errorf("default: %q %d", c.YTDLP, c.YouTubeHeight())
+	}
+	c.YTDLP, c.YouTubeMax = " /usr/bin/yt-dlp ", 720
+	p := filepath.Join(t.TempDir(), "c.json")
+	if err := c.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	back, _, err := Load(p)
+	if err != nil || back.YTDLP != "/usr/bin/yt-dlp" || back.YouTubeHeight() != 720 {
+		t.Fatalf("%+v %v", back, err)
+	}
+	back.YouTubeMax = 1080
+	back.Tidy()
+	if back.YouTubeMax != 0 || back.YouTubeHeight() != 1080 {
+		t.Errorf("1080 is the default and not written: %d", back.YouTubeMax)
+	}
+	back.YouTubeMax, back.YTDLP = 2160, "a\nb"
+	if errs := back.Check(); errs["youtube_max"] == "" || errs["ytdlp"] == "" {
+		t.Errorf("checks: %v", errs)
+	}
+	off, _, _ := Load(write(t, good, 0o600))
+	q := filepath.Join(t.TempDir(), "off.json")
+	if err := off.Save(q); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(q); strings.Contains(string(b), "ytdlp") || strings.Contains(string(b), "youtube_max") {
+		t.Errorf("YouTube keys written for a config without them:\n%s", b)
+	}
+}

@@ -1,4 +1,4 @@
-// Package player plays on the TV: a file of a FileFin item or a live channel, as a new session
+// Package player plays on the TV: a file of a FileFin item, a live channel or a YouTube video, as a new session
 // that ends the last one. It issues the relay ticket VLC plays from, puts the subtitle on the TV
 // as a file, starts VLC, and follows the play (internal/session). It also plays the next
 // episode, on a press or by itself after a natural end, switches the subtitle of what plays, and
@@ -19,6 +19,7 @@ import (
 	"github.com/xuedi/tvcast/internal/filefin"
 	"github.com/xuedi/tvcast/internal/session"
 	"github.com/xuedi/tvcast/internal/tv"
+	"github.com/xuedi/tvcast/internal/youtube"
 )
 
 // Library is the FileFin the player reads and writes (filefin.Client).
@@ -42,6 +43,7 @@ type TV interface {
 type Tickets interface {
 	Issue(mediaID string, file int) string
 	IssueLive(channelURL string) (ticket, path string, err error)
+	IssueVideo(streamURL string, maxHeight int, domains []string) (ticket, path string, err error)
 	RevokeAll()
 	Keep(ticket string)
 }
@@ -165,6 +167,40 @@ func (p *Player) PlayLive(ctx context.Context, ch config.Channel) error {
 	}
 	p.sent()
 	p.Sessions.Start(session.Session{Title: ch.Title, Label: "Live", Sent: ch.Title, Ticket: t, Live: true})
+	return nil
+}
+
+// PlayVideo plays a YouTube video, as yt-dlp found it, on the TV from position (ms) as a new
+// session, ending the last one: through the relay, cut to maxHeight, from YouTube's hosts only. It
+// reports nothing to FileFin and has no next episode; a live stream starts where it is now.
+func (p *Player) PlayVideo(ctx context.Context, v *youtube.Video, maxHeight int, position int64) error {
+	if v.Live || position < 0 || (v.Length > 0 && position >= v.Length-5000) {
+		position = 0 // a start past the end would show nothing
+	}
+	p.Sessions.Replace(ctx)
+	p.Tickets.RevokeAll()
+	t, path, err := p.Tickets.IssueVideo(v.Stream(), maxHeight, youtube.Domains)
+	if err != nil {
+		return err
+	}
+	pub, _ := p.Settings()
+	stream, mime := pub+"/s/"+t+"/"+path, "video/*"
+	if v.Master != "" {
+		mime = "application/vnd.apple.mpegurl"
+	}
+	p.Log.Info("player: youtube play asked", "video", v.ID, "title", v.Title, "hls", v.Master != "", "live", v.Live,
+		"position_ms", position, "max", maxHeight)
+	p.clean(ctx)
+	if err := p.TV.Play(ctx, stream, mime, v.Title, position, ""); err != nil {
+		p.Tickets.RevokeAll()
+		return err
+	}
+	p.sent()
+	label := "YouTube"
+	if v.Live {
+		label = "Live"
+	}
+	p.Sessions.Start(session.Session{Title: v.Title, Label: label, Sent: v.Title, Ticket: t, Length: v.Length, Web: true, Live: v.Live})
 	return nil
 }
 

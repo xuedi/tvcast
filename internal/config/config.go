@@ -62,6 +62,21 @@ type Config struct {
 	DryRun   bool      `json:"dry_run"`
 	Sources  []Source  `json:"sources"`
 	Channels []Channel `json:"channels,omitempty"`
+	// YTDLP is the yt-dlp program that finds YouTube videos' streams; "" = YouTube off.
+	YTDLP string `json:"ytdlp,omitempty"`
+	// YouTubeMax is the highest YouTube quality, 480, 720 or 1080 (0 = 1080).
+	YouTubeMax int `json:"youtube_max,omitempty"`
+}
+
+// YouTubeQualities are the values YouTubeMax may have.
+var YouTubeQualities = []int{1080, 720, 480}
+
+// YouTubeHeight is the highest YouTube quality in use.
+func (c *Config) YouTubeHeight() int {
+	if c.YouTubeMax == 0 {
+		return YouTubeQualities[0]
+	}
+	return c.YouTubeMax
 }
 
 // DefaultPath is $XDG_CONFIG_HOME/tvcast/config.json, ~/.config/tvcast/config.json without it.
@@ -124,6 +139,10 @@ func (c *Config) Tidy() {
 	}
 	c.PublicURL = strings.TrimSuffix(strings.TrimSpace(c.PublicURL), "/")
 	c.TV = strings.TrimSpace(c.TV)
+	c.YTDLP = strings.TrimSpace(c.YTDLP)
+	if c.YouTubeMax == YouTubeQualities[0] {
+		c.YouTubeMax = 0 // the default is not written
+	}
 	for i := range c.Sources {
 		s := &c.Sources[i]
 		s.URL = strings.TrimSuffix(strings.TrimSpace(s.URL), "/")
@@ -139,7 +158,7 @@ func (c *Config) Tidy() {
 }
 
 // Fields are the keys Check and Missing name, in the order the page shows them.
-var Fields = []string{"public_url", "tv", "adb", "vlc_component", "source_name", "source_url", "source_token"}
+var Fields = []string{"public_url", "tv", "adb", "vlc_component", "source_name", "source_url", "source_token", "ytdlp", "youtube_max"}
 
 // Check tells, per field, what is wrong with a value that is set. An empty value is not wrong
 // here; Missing names the empty ones that are needed.
@@ -159,6 +178,12 @@ func (c *Config) Check() map[string]string {
 	}
 	if strings.ContainsAny(c.ADB, "\n\r") {
 		errs["adb"] = "one line"
+	}
+	if strings.ContainsAny(c.YTDLP, "\n\r") {
+		errs["ytdlp"] = "one line"
+	}
+	if c.YouTubeMax != 0 && !slices.Contains(YouTubeQualities, c.YouTubeMax) {
+		errs["youtube_max"] = "1080, 720 or 480"
 	}
 	if pkg, act, ok := strings.Cut(c.VLCComponent, "/"); !ok || pkg == "" || act == "" || strings.ContainsAny(c.VLCComponent, " '\"") {
 		errs["vlc_component"] = "want package/activity, e.g. " + DefaultVLC

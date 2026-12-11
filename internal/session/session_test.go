@@ -409,3 +409,18 @@ func TestLiveReportsNothing(t *testing.T) {
 		t.Error("live logged as too short")
 	}
 }
+
+func TestWebVideoReportsNothing(t *testing.T) {
+	sc := newScript(t, Session{Title: "A Test Film", Label: "YouTube", Web: true, Length: 20 * 60 * 1000}, nil)
+	sc.vlc(3, 0)
+	sc.read(3 * time.Second)
+	sc.play(10 * time.Minute)
+	sc.vlc(1, 0)
+	sc.read(Every)
+	if got := sc.lib.events(); got != "" {
+		t.Errorf("a web video reported %q", got)
+	}
+	if st, ok := sc.m.Status(); !ok || !st.Web || st.Running {
+		t.Errorf("status %+v %v", st, ok)
+	}
+}

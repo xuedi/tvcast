@@ -114,6 +114,12 @@ type fakeTickets struct {
 	issued, revoked int
 	kept            []string
 	live            []string // channel URLs given IssueLive
+	videos          []string // "url max domains" given IssueVideo
+}
+
+func (f *fakeTickets) IssueVideo(u string, max int, domains []string) (string, string, error) {
+	f.videos = append(f.videos, fmt.Sprintf("%s %d %s", u, max, strings.Join(domains, ",")))
+	return "VIDEO", "u/https/" + strings.TrimPrefix(u, "https://"), nil
 }
 
 func (f *fakeTickets) IssueLive(u string) (string, string, error) {
@@ -158,7 +164,7 @@ func (f *fakeSessions) Switch(ticket, lang, name string, on bool) bool {
 	return true
 }
 func (f *fakeSessions) Status() (session.Status, bool) {
-	return f.status, f.status.Media != "" || f.status.Live
+	return f.status, f.status.Media != "" || f.status.Live || f.status.Web
 }
 
 // testPublic is the address the TV reaches tvcast at in the tests.

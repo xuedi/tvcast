@@ -59,6 +59,7 @@ type Session struct {
 	SubOn   bool   // a sidecar in Lang went to VLC with this play
 
 	Live bool // a live channel: nothing is reported to FileFin, there is no next episode
+	Web  bool // a video from the web (YouTube): seekable, but reported to nobody, no next episode
 
 	Autoplay int // episodes still to start by themselves after this one (0 = off)
 	Chain    int // episodes started by themselves so far in this row
@@ -247,7 +248,7 @@ func (m *Manager) sess(w *watch) (Session, time.Time) {
 func (m *Manager) Status() (Status, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.last, m.last.Media != "" || m.last.Live
+	return m.last, m.last.Media != "" || m.last.Live || m.last.Web
 }
 
 func (m *Manager) run(w *watch) {
@@ -425,7 +426,7 @@ func (m *Manager) finish(w *watch, how End, pos int64) {
 			m.report(w, "stop", pos)
 		}
 	}
-	short := w.seen && w.played < MinPlay && !w.s.Live
+	short := w.seen && w.played < MinPlay && !w.s.Live && !w.s.Web
 	var unplayed *Unplayed
 	if how == NeverStarted {
 		unplayed = &Unplayed{Fetched: w.fetched, RefusedFrom: w.refused}
@@ -453,9 +454,10 @@ func (m *Manager) finish(w *watch, how End, pos int64) {
 	}
 }
 
-// report sends one progress report, unless the session is too short, live, or a dry run.
+// report sends one progress report, unless the session is too short, live, from the web, or a
+// dry run.
 func (m *Manager) report(w *watch, event string, pos int64) {
-	if w.played < MinPlay || w.s.Live {
+	if w.played < MinPlay || w.s.Live || w.s.Web {
 		return
 	}
 	w.reported = w.played

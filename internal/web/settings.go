@@ -28,6 +28,7 @@ import (
 	"github.com/xuedi/tvcast/internal/config"
 	"github.com/xuedi/tvcast/internal/filefin"
 	"github.com/xuedi/tvcast/internal/tv"
+	"github.com/xuedi/tvcast/internal/youtube"
 )
 
 // SetConfig makes c the settings the page shows and the server plays with.
@@ -63,7 +64,7 @@ func (s *Server) gate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		switch {
-		case !s.incomplete(), p == "/settings", p == "/verify", p == "/healthz", strings.HasPrefix(p, "/static/"):
+		case !s.incomplete(), p == "/settings", p == "/verify", p == "/healthz", p == "/api/youtube", strings.HasPrefix(p, "/static/"):
 			next.ServeHTTP(w, r)
 		case strings.HasPrefix(p, "/s/"):
 			http.Error(w, "tvcast is not set up yet", http.StatusServiceUnavailable)
@@ -82,22 +83,25 @@ var labels = map[string]string{
 	"source_name":   "FileFin name",
 	"source_url":    "FileFin URL",
 	"source_token":  "FileFin token",
+	"ytdlp":         "yt-dlp program",
+	"youtube_max":   "Highest quality",
 }
 
 type settingsView struct {
-	First    bool              // not set up: one form, one Save
-	Missing  []string          // labels of what is still needed
-	Form     settingsForm      // the values in the fields
-	Errs     map[string]string // by field
-	Status   []check.Check     // the saved settings, checked when the page opens
-	Verified map[string][]check.Check
-	Confirm  string           // the box whose save would stop the play: asked first
-	Chans    []config.Channel // the Live channels box: the channels and one empty row to add one
-	Presets  []presetOffer    // presets with channels not in the settings yet
-	TokenSet bool             // a token is stored
-	Listen   string
-	Path     string
-	Version  string
+	First     bool              // not set up: one form, one Save
+	Missing   []string          // labels of what is still needed
+	Form      settingsForm      // the values in the fields
+	Errs      map[string]string // by field
+	Status    []check.Check     // the saved settings, checked when the page opens
+	Verified  map[string][]check.Check
+	Confirm   string           // the box whose save would stop the play: asked first
+	Chans     []config.Channel // the Live channels box: the channels and one empty row to add one
+	Presets   []presetOffer    // presets with channels not in the settings yet
+	TokenSet  bool             // a token is stored
+	Qualities []int            // the YouTube box's choices
+	Listen    string
+	Path      string
+	Version   string
 }
 
 // presetOffer is a preset's button: how many of its channels it would add.
@@ -114,12 +118,14 @@ type settingsForm struct {
 	DryRun                  bool
 	SourceName, SourceURL   string
 	Token                   string
+	YTDLP                   string
+	YouTubeMax              int
 }
 
 func formOf(c *config.Config) settingsForm {
 	src := c.Source()
 	return settingsForm{PublicURL: c.PublicURL, TV: c.TV, ADB: c.ADB, VLC: c.VLCComponent, DryRun: c.DryRun,
-		SourceName: src.Name, SourceURL: src.URL}
+		SourceName: src.Name, SourceURL: src.URL, YTDLP: c.YTDLP, YouTubeMax: c.YouTubeHeight()}
 }
 
 // boxes: which fields each form carries.
@@ -128,6 +134,7 @@ var boxes = map[string][]string{
 	"filefin":  {"source_name", "source_url", "source_token"},
 	"all":      {"public_url", "tv", "adb", "vlc_component", "dry_run", "source_name", "source_url", "source_token"},
 	"channels": {"channels"},
+	"youtube":  {"ytdlp", "youtube_max"},
 }
 
 // fromForm puts the posted fields of box onto c (a copy of old) and returns the form as sent
@@ -150,6 +157,11 @@ func fromForm(c, old *config.Config, r *http.Request, box string) (settingsForm,
 		f.PublicURL, f.TV, f.ADB, f.VLC, f.DryRun = v("public_url"), v("tv"), v("adb"), v("vlc_component"), r.PostFormValue("dry_run") == "1"
 		c.PublicURL, c.TV, c.ADB, c.VLCComponent, c.DryRun = f.PublicURL, f.TV, f.ADB, f.VLC, f.DryRun
 	}
+	if slices.Contains(boxes[box], "ytdlp") {
+		f.YTDLP = v("ytdlp")
+		f.YouTubeMax, _ = strconv.Atoi(v("youtube_max"))
+		c.YTDLP, c.YouTubeMax = f.YTDLP, f.YouTubeMax
+	}
 	if slices.Contains(boxes[box], "source_url") {
 		f.SourceName, f.SourceURL, f.Token = v("source_name"), v("source_url"), v("source_token")
 		src := old.Source()
@@ -171,7 +183,7 @@ func fromForm(c, old *config.Config, r *http.Request, box string) (settingsForm,
 func (s *Server) settingsPage(c *config.Config, f settingsForm) view {
 	v := view{Title: "Settings", Set: &settingsView{Form: f, TokenSet: c.Source().Token != "", Listen: c.Listen,
 		Path: s.Path, Version: s.Version, Errs: map[string]string{}, Verified: map[string][]check.Check{},
-		Chans: append(c.Clone().Channels, config.Channel{})}}
+		Chans: append(c.Clone().Channels, config.Channel{}), Qualities: config.YouTubeQualities}}
 	for _, k := range c.Missing() {
 		v.Set.Missing = append(v.Set.Missing, labels[k])
 	}
@@ -202,7 +214,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Query().Get("saved") {
 	case "all":
 		v.Notice = "Saved: tvcast is set up. The status below says whether FileFin and the TV answer."
-	case "tv", "filefin", "channels":
+	case "tv", "filefin", "channels", "youtube":
 		v.Notice = "Saved."
 	}
 	s.render(w, "settings", http.StatusOK, v)
@@ -293,6 +305,8 @@ func changed(a, b *config.Config) []string {
 	add("source_url", sa.URL != sb.URL)
 	add("source_token", sa.Token != sb.Token)
 	add("channels", !slices.Equal(a.Channels, b.Channels))
+	add("ytdlp", a.YTDLP != b.YTDLP)
+	add("youtube_max", a.YouTubeHeight() != b.YouTubeHeight())
 	return out
 }
 
@@ -318,6 +332,13 @@ func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 		res = s.TV.Verify(r.Context(), tv.Conf{ADB: c.ADB, Addr: c.TV, Component: c.VLCComponent, DryRun: c.DryRun})
 	case "public_url":
 		res = []check.Check{checkPublic(r.Context(), c.PublicURL)}
+	case "youtube":
+		if msg, ok := errs["youtube_max"]; ok {
+			res = []check.Check{{Name: "YouTube", Result: check.Fail, Text: msg}}
+			break
+		}
+		s.Log.Info("web: verify asked", "what", "youtube", "ytdlp", c.YTDLP)
+		res = []check.Check{s.checkYouTube(r.Context(), c.YTDLP, c.YouTubeHeight())}
 	case "filefin":
 		if msg, ok := errs["source_token"]; ok {
 			res = []check.Check{{Name: "FileFin", Result: check.Fail, Text: msg}}
@@ -351,7 +372,7 @@ func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 func (s *Server) status(ctx context.Context, c *config.Config) []check.Check {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	var ff, pub check.Check
+	var ff, pub, yt check.Check
 	var tvc []check.Check
 	var wg sync.WaitGroup
 	wg.Go(func() { src := c.Source(); ff = s.checkFileFin(ctx, src.URL, src.Token) })
@@ -359,8 +380,22 @@ func (s *Server) status(ctx context.Context, c *config.Config) []check.Check {
 	wg.Go(func() {
 		tvc = s.TV.Verify(ctx, tv.Conf{ADB: c.ADB, Addr: c.TV, Component: c.VLCComponent, DryRun: c.DryRun})
 	})
+	if c.YTDLP != "" { // only the version: resolving a video takes seconds, Verify does that
+		wg.Go(func() {
+			yt = check.Check{Name: "YouTube", Result: check.Pass}
+			if ver, err := youtube.Version(ctx, s.runner(), c.YTDLP); err != nil {
+				yt.Result, yt.Text = check.Fail, err.Error()
+			} else {
+				yt.Text = "yt-dlp " + ver + " is there. Verify YouTube below tries a video."
+			}
+		})
+	}
 	wg.Wait()
-	return append([]check.Check{ff, pub}, tvc...)
+	out := append([]check.Check{ff, pub}, tvc...)
+	if c.YTDLP != "" {
+		out = append(out, yt)
+	}
+	return out
 }
 
 func (s *Server) checkFileFin(ctx context.Context, base, token string) check.Check {

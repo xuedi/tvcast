@@ -1,0 +1,15 @@
+{{define "content"}}<section class="ytpage">
+<h1>YouTube</h1>
+{{if .YouTubeOff}}<p>YouTube is off. To switch it on, install yt-dlp on the machine tvcast runs on and give its
+program in <a href="settings#youtube">Settings</a>.</p>
+{{else}}<form action="youtube" method="post" class="ytform">
+  <label class="field"><span class="lab">Link to a YouTube video</span>
+    <input class="in" name="link" placeholder="https://www.youtube.com/watch?v=…" required autocomplete="off" spellcheck="false" inputmode="url" enterkeyhint="go">
+  </label>
+  <div class="actions"><button>▶ Play on TV</button></div>
+</form>
+<p class="help">Paste a link to a video: from the browser's address bar, or "Share → Copy link" in the YouTube app.
+A <code>t=</code> in the link starts the video there. tvcast asks yt-dlp where the video's stream is and passes it on
+to the TV, which still needs no internet; starting takes a few seconds. In Firefox, the tvcast add-on puts a TV
+button on YouTube's player that does the same.</p>
+{{end}}</section>{{end}}

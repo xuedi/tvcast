@@ -130,7 +130,9 @@ func (s *Server) remote(w http.ResponseWriter, r *http.Request) {
 		v.Problem = v.Now.problem
 	}
 	ss, ok := s.Sessions.Status()
-	if ok && ss.Live {
+	if ok && ss.Web {
+		v.BackYouTube = true
+	} else if ok && ss.Live {
 		v.BackLive = true
 	} else if ok {
 		v.Back = &back{ID: ss.Media, Title: ss.Title}

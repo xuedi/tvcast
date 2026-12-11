@@ -25,6 +25,7 @@ import (
 	"github.com/xuedi/tvcast/internal/player"
 	"github.com/xuedi/tvcast/internal/session"
 	"github.com/xuedi/tvcast/internal/tv"
+	"github.com/xuedi/tvcast/internal/youtube"
 )
 
 // Library is the FileFin the pages read (filefin.Client).
@@ -55,7 +56,8 @@ type Server struct {
 	TV       TV
 	Sessions Sessions
 	Player   *player.Player
-	Relay    http.Handler // serves /s/
+	Relay    http.Handler      // serves /s/
+	Videos   *youtube.Resolver // YouTube through yt-dlp; nil or without a program: off
 	Version  string
 	Log      *slog.Logger
 
@@ -97,7 +99,7 @@ func clock(s int) string {
 
 func (s *Server) parse() error {
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"home", "browse", "media", "search", "error", "remote", "settings", "live"} {
+	for _, p := range []string{"home", "browse", "media", "search", "error", "remote", "settings", "live", "youtube"} {
 		t, err := template.New("").Funcs(funcs).ParseFS(files, "templates/layout.html", "templates/grid.html", "templates/now.html", "templates/"+p+".html")
 		if err != nil {
 			return err
@@ -129,6 +131,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /now", s.now)
 	mux.HandleFunc("GET /remote", s.remote)
 	mux.HandleFunc("GET /live", s.live)
+	mux.HandleFunc("GET /youtube", s.youtubePage)
+	mux.HandleFunc("POST /youtube", s.playYouTube)
+	mux.HandleFunc("/api/youtube", s.apiYouTube) // POST and its preflight; checks the Origin itself
 	mux.HandleFunc("GET /settings", s.settings)
 	mux.HandleFunc("POST /settings", s.saveSettings)
 	mux.HandleFunc("POST /verify", s.verify)
@@ -137,7 +142,9 @@ func (s *Server) Handler() (http.Handler, error) {
 	})
 	mux.Handle("GET /static/", http.FileServerFS(files))
 	mux.Handle("/s/", s.Relay)
-	return http.NewCrossOriginProtection().Handler(s.gate(mux)), nil
+	cop := http.NewCrossOriginProtection()
+	cop.AddInsecureBypassPattern("/api/youtube") // the browser add-on; apiYouTube refuses web pages
+	return cop.Handler(s.gate(mux)), nil
 }
 
 // view is what every page template gets; each page uses its part.
@@ -167,11 +174,16 @@ type view struct {
 	Channels []config.Channel // the Live page
 	LiveNow  bool             // a live channel plays: no seek buttons
 	BackLive bool             // the remote page links back to the Live page
+
+	YouTube     bool // the navbar's YouTube link: YouTube is on
+	YouTubeOff  bool // the YouTube page: say how to switch it on
+	BackYouTube bool // the remote page links back to the YouTube page
 }
 
 func (s *Server) render(w http.ResponseWriter, page string, status int, v view) {
 	v.Setup = s.incomplete()
 	v.LiveNow = s.liveNow()
+	v.YouTube = s.youtubeOn()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := s.pages[page].ExecuteTemplate(w, "layout", v); err != nil {

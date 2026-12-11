@@ -1,6 +1,7 @@
 {{define "content"}}<section class="remotepage">
 {{with .Back}}<a class="back" href="media?id={{.ID}}">← {{.Title}}</a>{{end}}
 {{if .BackLive}}<a class="back" href="live">← Live channels</a>{{end}}
+{{if .BackYouTube}}<a class="back" href="youtube">← YouTube</a>{{end}}
 {{template "now" .Now}}
 <form action="key" method="post" class="remote pad">
   <input type="hidden" name="from" value="remote">

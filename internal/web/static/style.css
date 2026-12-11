@@ -132,7 +132,7 @@ h2 { font-size: 1.1rem; margin: 1.2rem 0 .5rem; }
 }
 
 /* Settings: one column of boxes, a help line under every field. */
-.settingsl .narrow { display: none; }
+.settingsl .narrow, .ytl .narrow { display: none; }
 .settings { max-width: 46rem; margin: 0 auto; }
 .settings h1 { font-size: 1.3rem; margin: .3rem 0 .8rem; }
 .box { margin: 0 0 1rem; padding: .6rem 1rem 1rem; border: 1px solid var(--line); border-radius: .5rem;
@@ -162,8 +162,9 @@ h2 { font-size: 1.1rem; margin: 1.2rem 0 .5rem; }
 .server dt { color: var(--dim); font-size: .85rem; }
 .server dd { margin: 0 0 .5rem; overflow-wrap: anywhere; }
 @media (max-width: 39.99rem) {
-  .settingsl .wide { display: none; }
+  .settingsl .wide, .ytl .wide { display: none; }
   .settingsl .narrow { display: inline; font-size: 1.3rem; }
+  .ytl .narrow { display: inline; font-weight: 600; }
 }
 
 /* Live: one big button per channel; the channels box on Settings. */
@@ -181,3 +182,8 @@ h2 { font-size: 1.1rem; margin: 1.2rem 0 .5rem; }
   .keys.live { grid-template-columns: 1fr auto; }
 }
 .presets button { white-space: normal; text-align: left; }
+
+/* YouTube: one field for a link. */
+.ytpage { max-width: 46rem; margin: 0 auto; }
+.ytpage h1 { font-size: 1.3rem; margin: .3rem 0 .8rem; }
+.ytform .actions button { min-height: 3.2rem; padding: .5rem 1.4rem; font-size: 1.05rem; font-weight: 600; }

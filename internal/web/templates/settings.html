@@ -26,6 +26,10 @@
   <input type="hidden" name="box" value="channels">
   <button class="defaultsave" tabindex="-1" aria-hidden="true">Save</button>
   {{template "chbox" $}}
+</form>
+<form action="settings" method="post" id="youtube">
+  <input type="hidden" name="box" value="youtube">
+  {{template "ytbox" $}}
 </form>{{end}}
 
 <section class="box server">
@@ -147,5 +151,28 @@
   <div class="actions">
     {{if not $s.First}}<button>Save</button>{{end}}
     <button formaction="verify" name="verify" value="filefin" class="second">Verify FileFin</button>
+  </div>
+</fieldset>{{end}}
+
+{{define "ytbox"}}{{$s := .Set}}<fieldset class="box">
+  <legend>YouTube</legend>
+  <p class="help">Plays YouTube videos on the TV: paste a link on the YouTube page, or use the tvcast add-on in Firefox.
+  tvcast asks <a href="https://github.com/yt-dlp/yt-dlp">yt-dlp</a> where a video's stream is, every time, and passes the
+  stream on to the TV, which still needs no internet. yt-dlp is not part of tvcast: install it on this machine, with
+  <a href="https://deno.com">Deno</a> (yt-dlp needs it for YouTube), and keep both up to date: YouTube changes often.</p>
+  <label class="field"><span class="lab">yt-dlp program</span>
+    <input class="in" name="ytdlp" value="{{$s.Form.YTDLP}}" placeholder="yt-dlp" autocomplete="off" spellcheck="false">
+    <span class="help"><code>yt-dlp</code> when it is on the PATH, else its full path. Empty: YouTube is off.</span>
+    {{with index $s.Errs "ytdlp"}}<span class="ferr">{{.}}</span>{{end}}
+  </label>
+  <label class="field"><span class="lab">Highest quality</span>
+    <select class="in" name="youtube_max">{{range $s.Qualities}}<option value="{{.}}"{{if eq . $s.Form.YouTubeMax}} selected{{end}}>{{.}}p</option>{{end}}</select>
+    <span class="help">VLC picks the quality the network allows, up to this one, always H.264, which every TV plays.</span>
+    {{with index $s.Errs "youtube_max"}}<span class="ferr">{{.}}</span>{{end}}
+  </label>
+  {{with index $s.Verified "youtube"}}{{template "checks" .}}{{end}}
+  <div class="actions">
+    <button>Save</button>
+    <button formaction="verify" name="verify" value="youtube" class="second">Verify YouTube</button>
   </div>
 </fieldset>{{end}}
