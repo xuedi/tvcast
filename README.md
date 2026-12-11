@@ -5,7 +5,7 @@
 <h1 align="center">tvcast</h1>
 
 <p align="center">
-  <a href="https://github.com/xuedi/tvcast/releases"><img src="https://img.shields.io/badge/version-0.8.1-9141ac.svg" alt="Version"></a>
+  <a href="https://github.com/xuedi/tvcast/releases"><img src="https://img.shields.io/badge/version-0.9.0-9141ac.svg" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-EUPL_v1.2-9141ac.svg" alt="License"></a>
   <a href="https://go.dev"><img src="https://img.shields.io/badge/Go-1.25+-9141ac.svg" alt="Go"></a>
   <img src="https://img.shields.io/badge/deps-stdlib_only-9141ac.svg" alt="Standard library only">
@@ -13,7 +13,7 @@
 
 <p align="center"><b>Play your FileFin library on the TV, from your phone. The TV stays offline.</b><br>
 Pick a film or an episode on a page on your phone; tvcast starts VLC on the TV over ADB<br>
-and streams the bytes from FileFin through itself. Pause, seek, next episode, subtitles, live TV.<br>
+and streams the bytes from FileFin through itself. Pause, seek, next episode, subtitles, live TV, YouTube.<br>
 One Go binary next to adb. No app on the TV, no account, no database.</p>
 
 ---
@@ -44,6 +44,10 @@ internet in your router and everything still works.
 - **Live TV.** Add a channel as a title and a stream URL (HLS or a plain stream); tvcast relays
   it to the TV, rewriting the playlists so the TV still talks only to tvcast. A preset button
   adds the German public channels in one go.
+- **YouTube.** Paste a link, or press the TV button that the
+  [tvcast-firefox](https://github.com/xuedi/tvcast-firefox) add-on puts on YouTube's player:
+  [yt-dlp](https://github.com/yt-dlp/yt-dlp) finds the stream, tvcast passes it on, the TV stays
+  offline. See [docs/youtube.md](docs/youtube.md).
 - **Set up on a page.** Freshly installed, tvcast shows only its Settings page, with help texts,
   the ADB how-to and Verify buttons for FileFin, the TV and VLC. Saved settings apply at once.
 - **Says why the TV does not answer.** Switched off, ADB debugging off after an update, the key
@@ -91,7 +95,7 @@ Download the binary for your machine from the
 `SHA256SUMS`, and run it as a user service:
 
 ```bash
-install -Dm755 tvcast-0.8.1-linux-arm64 ~/.local/bin/tvcast
+install -Dm755 tvcast-0.9.0-linux-arm64 ~/.local/bin/tvcast
 curl -fsSLo tvcast.service https://raw.githubusercontent.com/xuedi/tvcast/main/packaging/systemd/tvcast.service
 install -Dm644 tvcast.service ~/.config/systemd/user/tvcast.service
 systemctl --user daemon-reload && systemctl --user enable --now tvcast
@@ -123,7 +127,10 @@ remote-control a device. Keep it there: **never make it reachable from the inter
   the token typed again, so the stored token never goes to another server.
 - The stream path `/s/` answers only the TV's address (and loopback), and a ticket only the one
   file or channel it was made for. For live channels it fetches only the hosts that channel's
-  own playlists name, and no private address unless the channel itself is on your LAN.
+  own playlists name, and no private address unless the channel itself is on your LAN. For a
+  YouTube video only YouTube's own hosts.
+- `/api/youtube`, the browser add-on's way in, is the one route open to another origin, and only
+  to a browser add-on's: a web page cannot start a play through it.
 
 ## Works well with armdash
 
@@ -150,6 +157,13 @@ Settings has a **Live channels** box: a title and a stream URL per row, Verify, 
 and a preset button. The **Live** page then has one big button per channel. A live play has no
 pause or seeking: Stop, and start the channel again. Streams that need a login, cookies or DRM do
 not play. See [docs/live-channels.md](docs/live-channels.md).
+
+## YouTube
+
+Install yt-dlp and Deno next to tvcast, set the yt-dlp program in Settings' **YouTube** box, and
+a **YouTube** link appears next to *Live*. Keep yt-dlp up to date: YouTube changes often. In
+Firefox, the [tvcast-firefox](https://github.com/xuedi/tvcast-firefox) add-on sends the video you
+are watching. See [docs/youtube.md](docs/youtube.md).
 
 ## Development
 

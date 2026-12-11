@@ -24,11 +24,12 @@ How tvcast is built, for anyone changing it. The user-facing side is in the
 cmd/tvcast          main: flags, logging, the config, wiring, the HTTP server
 internal/config     config.json: load, check, tidy, save (0600); the channel presets
 internal/filefin    the FileFin client: token only, JSON checked, media, progress, subtitles
-internal/relay      /s/<ticket>/...: the stream path VLC plays from; live tickets and playlists
+internal/relay      /s/<ticket>/...: the stream path VLC plays from; live and video tickets, playlists
 internal/tv         ADB: play, stop, keys, volume, subtitle files, the state VLC reports, Verify
 internal/session    a play followed until it ends: progress to FileFin, the end, autoplay's cue
-internal/player     plays on the TV: a file, a channel, next, autoplay, stop, a subtitle switch
-internal/web        the pages and the remote, Settings, the Live page; asks the player to play
+internal/player     plays on the TV: a file, a channel, a YouTube video, next, autoplay, stop, a subtitle switch
+internal/youtube    yt-dlp: a link read, the video's stream found, errors in plain words
+internal/web        the pages and the remote, Settings, the Live and YouTube pages, /api/youtube
 internal/check      the result of a check on the Settings page
 internal/version    the version /healthz answers
 ```
@@ -78,6 +79,8 @@ passes (no poster, no other file, no `..`).
   whether the TV asked for the stream at all, and the last other address that asked for it and
   was refused (logged once per ticket and address).
 - **Live tickets**: see [live-channels.md](live-channels.md).
+- **Video tickets** (YouTube): live tickets limited to YouTube's hosts, with the HLS master cut
+  to H.264 up to the highest quality; see [youtube.md](youtube.md).
 
 ## Sessions: progress and the end
 
@@ -172,4 +175,6 @@ path prefix:
 `/` (home rows), `/browse?id=`, `/media?id=`, `/search?q=...`, `/poster?id=&size=`,
 `POST /play` (a file, or `channel=` from Live), `POST /next`, `POST /stop`, `POST /key`,
 `POST /volume`, `POST /subtitle`, `/now` (the now-playing fragment), `/remote`, `/live`,
-`/settings`, `POST /settings`, `POST /verify`, `/healthz`, `/static/`, `/s/` (the relay).
+`/youtube`, `POST /youtube`, `/api/youtube` (GET, POST and its preflight, for the browser
+add-on), `/settings`, `POST /settings`, `POST /verify`, `/healthz`, `/static/`, `/s/` (the
+relay).

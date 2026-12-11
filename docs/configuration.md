@@ -35,7 +35,9 @@ used. **Save and start** completes the setup.
   ],
   "channels": [
     { "title": "Das Erste", "url": "https://daserste-live.ard-mcdn.de/daserste/live/hls/de/master.m3u8" }
-  ]
+  ],
+  "ytdlp": "yt-dlp",
+  "youtube_max": 720
 }
 ```
 
@@ -49,16 +51,19 @@ used. **Save and start** completes the setup.
 | `dry_run` | `false` | Log the ADB commands and the reports to FileFin instead of sending them. The page works; the TV and FileFin are left alone. |
 | `sources` | (needed) | FileFin servers: `name`, `url`, `token` (a personal access token). Only the first is used so far; further ones are kept as they are. |
 | `channels` | none | Live channels: `title` and `url` each, in the order of the Live page. See [live-channels.md](live-channels.md). |
+| `ytdlp` | none (YouTube off) | The yt-dlp program that finds YouTube videos' streams: `yt-dlp` from the `PATH`, or a full path. See [youtube.md](youtube.md). |
+| `youtube_max` | `1080` | The highest YouTube quality, `1080`, `720` or `480` (the shorter side of the picture). |
 
 ## The Settings page
 
-Boxes for **TV**, **FileFin**, **Live channels**, and a read-only **Server** box (listen address,
+Boxes for **TV**, **FileFin**, **Live channels**, **YouTube**, and a read-only **Server** box (listen address,
 config path, version). Each box is its own form and saves only its fields. Every field has a help
 line; the TV box has a foldable **How to switch ADB on** ([tv-setup.md](tv-setup.md)).
 
 - **Verify** tries the values in the form, saved or not: FileFin (`GET /api/categories` with the
   URL and token), the address for the TV (tvcast's own `/healthz` there), adb (`adb version`),
-  the TV (`adb connect`, `get-state`), VLC (`pm path`), and each live channel.
+  the TV (`adb connect`, `get-state`), VLC (`pm path`), each live channel, and YouTube (yt-dlp's
+  version, and a test video's stream found).
 - **Status** at the top runs the same checks on the saved settings each time the page opens.
 - **The token** is never sent to a browser. Its field stays empty ("leave empty to keep it").
   A new FileFin URL needs the token typed again, so the stored token never goes to another
