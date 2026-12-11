@@ -76,9 +76,11 @@ func (s *Server) startYouTube(ctx context.Context, link, t string) (string, erro
 
 // apiAnswer is what /api/youtube answers.
 type apiAnswer struct {
-	OK    bool   `json:"ok"`
-	Title string `json:"title,omitempty"`
-	Error string `json:"error,omitempty"`
+	OK      bool   `json:"ok"`
+	Title   string `json:"title,omitempty"`
+	Error   string `json:"error,omitempty"`
+	Version string `json:"version,omitempty"` // GET: tvcast's version
+	YouTube *bool  `json:"youtube,omitempty"` // GET: YouTube is on
 }
 
 func answerJSON(w http.ResponseWriter, status int, a apiAnswer) {
@@ -102,7 +104,8 @@ func sameOrigin(r *http.Request, o string) bool {
 	return err == nil && o != "" && u.Host == r.Host
 }
 
-// apiYouTube is POST /api/youtube (JSON {"url": …, "t": seconds}, or a form) and its preflight.
+// apiYouTube is POST /api/youtube (JSON {"url": …, "t": seconds}, or a form) and its preflight,
+// and GET /api/youtube, which says whether this is tvcast and YouTube is on (the add-on's Test).
 func (s *Server) apiYouTube(w http.ResponseWriter, r *http.Request) {
 	o := r.Header.Get("Origin")
 	switch {
@@ -123,9 +126,13 @@ func (s *Server) apiYouTube(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Max-Age", "600")
 		w.WriteHeader(http.StatusNoContent)
 		return
+	case http.MethodGet:
+		on := s.youtubeOn() && !s.incomplete()
+		answerJSON(w, http.StatusOK, apiAnswer{OK: true, Version: s.Version, YouTube: &on})
+		return
 	case http.MethodPost:
 	default:
-		w.Header().Set("Allow", "POST, OPTIONS")
+		w.Header().Set("Allow", "GET, POST, OPTIONS")
 		answerJSON(w, http.StatusMethodNotAllowed, apiAnswer{Error: "POST a link."})
 		return
 	}

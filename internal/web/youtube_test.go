@@ -58,6 +58,9 @@ func TestYouTubeOffByDefault(t *testing.T) {
 	if len(r.tk.videos) != 0 || r.tv.plays != 0 {
 		t.Error("played with YouTube off")
 	}
+	if w := get(r.h, "/api/youtube"); !strings.Contains(w.Body.String(), `"youtube":false`) {
+		t.Errorf("GET says on: %s", w.Body)
+	}
 }
 
 func TestPlayYouTubeFromThePage(t *testing.T) {
@@ -167,8 +170,18 @@ func TestYouTubeAPIFromTheAddOn(t *testing.T) {
 	if w.Code != 200 || r.tv.position != 60000 {
 		t.Errorf("curl: %d %s %d", w.Code, w.Body, r.tv.position)
 	}
-	if w := get(r.h, "/api/youtube"); w.Code != http.StatusMethodNotAllowed {
-		t.Errorf("GET: %d", w.Code)
+	req = httptest.NewRequest(http.MethodGet, "/api/youtube", nil)
+	req.Header.Set("Origin", "moz-extension://abc")
+	w = httptest.NewRecorder()
+	r.h.ServeHTTP(w, req)
+	if w.Code != 200 || w.Body.String() != `{"ok":true,"version":"test","youtube":true}`+"\n" || w.Header().Get("Access-Control-Allow-Origin") != "moz-extension://abc" {
+		t.Errorf("GET: %d %s %v", w.Code, w.Body, w.Header())
+	}
+	req = httptest.NewRequest(http.MethodPut, "/api/youtube", nil)
+	w = httptest.NewRecorder()
+	r.h.ServeHTTP(w, req)
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("PUT: %d", w.Code)
 	}
 }
 
