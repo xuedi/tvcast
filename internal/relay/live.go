@@ -79,7 +79,7 @@ func (r *Relay) issueMirror(streamURL string, domains []string, maxHeight int) (
 		}
 	}
 	r.tickets[id] = &ticket{live: true, private: private, hosts: map[string]bool{origin(u): true}, expires: now.Add(Idle),
-		domains: domains, maxHeight: maxHeight}
+		domains: domains, maxHeight: maxHeight, shift: domains != nil}
 	return id, mirror(u), nil
 }
 
@@ -277,7 +277,23 @@ func (r *Relay) serveLive(w http.ResponseWriter, req *http.Request, id string, t
 	if req.Method == http.MethodHead {
 		return
 	}
-	if _, err := io.Copy(w, resp.Body); err != nil && req.Context().Err() == nil {
+	var dst io.Writer = w
+	var sh *shifter
+	if t.shift && resp.Header.Get("Content-Encoding") == "" {
+		start, ok := int64(0), resp.StatusCode == http.StatusOK
+		if resp.StatusCode == http.StatusPartialContent {
+			start, ok = rangeStart(resp.Header.Get("Content-Range"))
+		}
+		if ok {
+			sh = newShifter(w, start)
+			dst = sh
+		}
+	}
+	_, err = io.Copy(dst, resp.Body)
+	if sh != nil && err == nil {
+		err = sh.Flush()
+	}
+	if err != nil && req.Context().Err() == nil {
 		r.log.Debug("relay: copy ended", "url", up.Redacted(), "err", err)
 	}
 }
@@ -316,8 +332,8 @@ func (r *Relay) allowHosts(id string, origins ...string) {
 //
 // Each audio group keeps one rendition, marked DEFAULT=YES: the original language, else the
 // default one, else the first. YouTube lists auto-dubbed tracks next to the original with none of
-// them default, and VLC on the TV then aborts within seconds (an assertion in its HLS demuxer);
-// with dozens of dubs the master is also too long for VLC to recognise it as HLS at all.
+// them default, so VLC may play a dub; and with dozens of dubs the master's first variant lies
+// beyond what VLC reads to recognise HLS, and it does not play at all.
 func FilterMaster(pl string, maxHeight int) string {
 	if !strings.Contains(pl, "#EXT-X-STREAM-INF") {
 		return pl

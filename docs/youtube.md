@@ -48,7 +48,8 @@ converted on tvcast's machine. tvcast cuts the playlist to the **H.264 variants 
 quality** set: every TV decodes H.264 in hardware, and VLC would otherwise climb to 4K VP9 and
 first read every variant's playlist. VLC picks among the rest by the network, as it does for live
 channels. Of the **audio tracks** only the original language stays: YouTube lists auto-dubbed
-tracks next to it, none marked as the default, and VLC on Android aborts on such a playlist. Without an HLS playlist (rare), tvcast takes the best plain stream with sound and
+tracks next to it, none marked as the default, so VLC might play a dub; with dozens of dubs the
+playlist grows too long for VLC to recognise it at all. Without an HLS playlist (rare), tvcast takes the best plain stream with sound and
 picture in one file, which YouTube offers at 360p.
 
 While a video plays, Now playing shows its title and position; pause, seeking, volume and Stop
@@ -82,7 +83,7 @@ curl -d url=https://youtu.be/aqz-KE-bpKQ -d t=1m http://<tvcast>:8096/api/youtub
 
 A YouTube play gets a ticket like a live channel's (see [live-channels.md](live-channels.md):
 the upstream mirrored under the ticket, absolute addresses in playlists rewritten, redirects
-passed to VLC), with three differences:
+passed to VLC), with four differences:
 
 - **Only YouTube's hosts** pass (`googlevideo.com`, `youtube.com`, https only), whatever a
   playlist or a redirect names, and never a local address.
@@ -91,6 +92,13 @@ passed to VLC), with three differences:
   `DEFAULT=YES`.
 - **A recording is passed whole**, not trimmed like a live window; its length (the sum of the
   media playlist's `#EXTINF`) goes to the session.
+- **Timestamps are moved 10 s later.** YouTube's segments start at 0 (the first frame's DTS is
+  0, and there is no PCR), and VLC on Android derives its clock a little before that, below
+  zero, where it aborts: every video played from its first seconds closed within moments. The
+  relay adds 10 s, in place, to the PTS and DTS of each PES header and to the PCR of the video
+  segments (MPEG-TS), and to the ID3 `transportStreamTimestamp` at the start of each audio
+  segment (packed AAC). Nothing else changes, not a byte's position, so lengths, ranges and
+  seeking stay as they are. Apple's own segmenter starts streams at 10 s for the same reason.
 
 yt-dlp is only ever asked about `https://www.youtube.com/watch?v=<id>`, built from the 11-character
 id read out of the link, so no other site and no other argument reaches it.

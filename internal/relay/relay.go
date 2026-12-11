@@ -48,6 +48,7 @@ type ticket struct {
 
 	domains   []string // a web video: only hosts under these may be passed
 	maxHeight int      // a web video: the HLS master is cut to H.264 variants up to this
+	shift     bool     // a web video: segments' timestamps are moved by Shift (shift.go)
 
 	length int64  // ms, from the HLS playlist; 0 = not seen
 	reads  uint64 // responses begun, so only the latest one sets eof

@@ -13,7 +13,8 @@ How tvcast is built, for anyone changing it. The user-facing side is in the
   FileFin every time. The one thing it keeps is the list of live channels in the config.
 - **The TV never needs the internet.** It talks only to tvcast. The relay fetches only FileFin
   files and the hosts a configured channel's own playlists name.
-- **tvcast passes bytes; it does not transcode.** FileFin does that.
+- **tvcast passes bytes; it does not transcode.** FileFin does that. The one change made on the
+  way: a YouTube segment's timestamps move 10 s later, in place ([youtube.md](youtube.md)).
 - **Every action on the TV is one a person asked for** on the page, or switched on for this play
   (the next episodes by themselves, at most three). Every one is logged with the command and the
   TV's answer.
@@ -80,7 +81,8 @@ passes (no poster, no other file, no `..`).
   was refused (logged once per ticket and address).
 - **Live tickets**: see [live-channels.md](live-channels.md).
 - **Video tickets** (YouTube): live tickets limited to YouTube's hosts, with the HLS master cut
-  to H.264 up to the highest quality; see [youtube.md](youtube.md).
+  to H.264 up to the highest quality and the segments' timestamps moved 10 s later; see
+  [youtube.md](youtube.md).
 
 ## Sessions: progress and the end
 
