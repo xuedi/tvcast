@@ -285,7 +285,7 @@ func (r *Relay) serveLive(w http.ResponseWriter, req *http.Request, id string, t
 			start, ok = rangeStart(resp.Header.Get("Content-Range"))
 		}
 		if ok {
-			sh = newShifter(w, start)
+			sh = newShifter(w, start, Shift, Shift)
 			dst = sh
 		}
 	}

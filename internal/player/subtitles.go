@@ -73,9 +73,6 @@ func (p *Player) subtitleFor(ctx context.Context, m *filefin.Media, f filefin.Fi
 	if err == nil && !p.KeepCueTimes() {
 		data = LengthenVTT(data, DefaultReading)
 	}
-	if err == nil && f.Transcode { // the cues onto the HLS stream's timeline
-		data = ShiftVTT(data, TranscodeStart)
-	}
 	if err == nil {
 		path, err = p.TV.Push(ctx, data, ticket+".vtt")
 	}

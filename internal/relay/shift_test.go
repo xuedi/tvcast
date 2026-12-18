@@ -45,7 +45,7 @@ func pcrOf(p []byte) uint64 {
 
 func shifted(in []byte, start int64, chunk int) []byte {
 	var out bytes.Buffer
-	s := newShifter(&out, start)
+	s := newShifter(&out, start, Shift, Shift)
 	for i := 0; i < len(in); i += chunk {
 		s.Write(in[i:min(i+chunk, len(in))])
 	}
@@ -112,5 +112,28 @@ func TestShiftPassesOtherData(t *testing.T) {
 	}
 	if _, ok := rangeStart("bytes */1000"); ok {
 		t.Error("rangeStart took an unsatisfied range")
+	}
+}
+
+func TestShiftToPlaylistTime(t *testing.T) {
+	in := tsPES(126000, 120000, 63000)                                           // ffmpeg's start: PCR 0.7 s, DTS 1.33 s, PTS 1.4 s
+	in = append(in, bytes.Repeat([]byte{0x47, 0x01, 0x00, 0x11}, tsPacket/4)...) // TS is told by two packets
+	pes, pcr, ok := tsStart(in)
+	if !ok || pes != 120000 || pcr != 63000 {
+		t.Fatalf("tsStart = %d %d %v", pes, pcr, ok)
+	}
+	out := func() []byte {
+		var b bytes.Buffer
+		s := newShifter(&b, 0, -120000, -63000)
+		s.Write(in)
+		s.Flush()
+		return b.Bytes()
+	}()
+	pl := out[12:]
+	if pesTime(pl[9:]) != 6000 || pesTime(pl[14:]) != 0 || pcrOf(out) != 0 {
+		t.Errorf("pts %d dts %d pcr %d", pesTime(pl[9:]), pesTime(pl[14:]), pcrOf(out))
+	}
+	if _, _, ok := tsStart([]byte("not a transport stream, not at all, and long enough to be a packet of 188 bytes........................................................................................................")); ok {
+		t.Error("tsStart read something from text")
 	}
 }

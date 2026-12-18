@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -263,3 +264,56 @@ func TestInfoEOF(t *testing.T) {
 }
 
 func eof(r *Relay, id string) bool { i, _ := r.Info(id); return i.EOF }
+
+// byPath answers each upstream path by its last element.
+type byPath map[string]func() *http.Response
+
+func (b byPath) Raw(_ context.Context, p, _ string, _ http.Header) (*http.Response, error) {
+	return b[p[strings.LastIndex(p, "/")+1:]](), nil
+}
+
+const ffPlaylist = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:6.0,\nseg0.ts\n#EXTINF:6.0,\nseg1.ts\n#EXT-X-ENDLIST\n"
+
+func TestSegmentStarts(t *testing.T) {
+	got := SegmentStarts(ffPlaylist)
+	if len(got) != 2 || got["seg0.ts"] != 0 || got["seg1.ts"] != 540000 {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestFileFinSegmentsMoveToPlaylistTime(t *testing.T) {
+	plain := string(bytes.Repeat([]byte{0x47, 0x01, 0x00, 0x11}, tsPacket/4))
+	seg := func(at uint64) string { return string(tsPES(at+126000, at+126000, int64(at)+63000)) + plain }
+	up := byPath{
+		"index.m3u8": answer(200, http.Header{"Content-Type": {"application/vnd.apple.mpegurl"}}, ffPlaylist),
+		"seg0.ts":    answer(200, nil, seg(0)),
+		"seg1.ts":    answer(200, nil, seg(540000)),
+	}
+	r := newRelay(up)
+	id := r.Issue("abcdef123456", 3)
+	base := "/s/" + id + "/api/media/abcdef123456/file/3/hls/"
+	serve(r, base+"index.m3u8", nil)
+	for _, c := range []struct {
+		seg string
+		at  uint64
+	}{{"seg1.ts", 540000}, {"seg0.ts", 0}} { // the first asked for is a later one: a resumed play
+		w := serve(r, base+c.seg, nil)
+		b := w.Body.Bytes()
+		if w.Code != 200 || len(b) != 2*tsPacket || pesTime(b[12+9:]) != c.at || pcrOf(b) != c.at || !bytes.Equal(b[tsPacket:], []byte(plain)) {
+			t.Errorf("%s: %d, %d bytes, pts %d pcr %d", c.seg, w.Code, len(b), pesTime(b[12+9:]), pcrOf(b))
+		}
+	}
+}
+
+func TestFileFinSegmentsAlreadyAtZeroPass(t *testing.T) {
+	in := string(tsPES(0, 0, 0))
+	r := newRelay(byPath{
+		"index.m3u8": answer(200, nil, ffPlaylist),
+		"seg0.ts":    answer(200, nil, in),
+	})
+	id := r.Issue("abcdef123456", 3)
+	serve(r, "/s/"+id+"/api/media/abcdef123456/file/3/hls/index.m3u8", nil)
+	if w := serve(r, "/s/"+id+"/api/media/abcdef123456/file/3/hls/seg0.ts", nil); w.Body.String() != in {
+		t.Error("a stream at the playlist's time was changed")
+	}
+}

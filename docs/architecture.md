@@ -13,8 +13,9 @@ How tvcast is built, for anyone changing it. The user-facing side is in the
   FileFin every time. The one thing it keeps is the list of live channels in the config.
 - **The TV never needs the internet.** It talks only to tvcast. The relay fetches only FileFin
   files and the hosts a configured channel's own playlists name.
-- **tvcast passes bytes; it does not transcode.** FileFin does that. The one change made on the
-  way: a YouTube segment's timestamps move 10 s later, in place ([youtube.md](youtube.md)).
+- **tvcast passes bytes; it does not transcode.** FileFin does that. The changes made on the
+  way are to timestamps, in place: a YouTube segment's move 10 s later
+  ([youtube.md](youtube.md)), a FileFin transcode's to the playlist's time (*Subtitles*).
 - **Every action on the TV is one a person asked for** on the page, or switched on for this play
   (the next episodes by themselves, at most three). Every one is logged with the command and the
   TV's answer.
@@ -75,6 +76,10 @@ passes (no poster, no other file, no `..`).
   ticket; a segment FileFin has not made yet (after a seek) answers 503, and the relay asks again
   once a second for up to 30 s, because VLC gives up where FileFin's own clients retry. VLC probes
   past the end of a file and gets 416: routine.
+- **FileFin's segments move to the playlist's time** (`shift.go`): the first whole segment the
+  TV asks for gives the amounts (its earliest PES timestamp and PCR against where the playlist
+  puts it), and every segment of the play moves by them in place. A stream already there passes
+  unchanged. Why: *Subtitles*.
 - **What it notes for the session**, without reading the media: an HLS file's length (the sum of
   the playlist's `#EXTINF`), whether a direct file was last read through to its last byte,
   whether the TV asked for the stream at all, and the last other address that asked for it and
@@ -165,11 +170,14 @@ empties the folder.
   ends 0.12 s before the next cue starts. Its start never moves and it never gets shorter; a cue
   overlapping the next on purpose (a sign over speech) stays as it is. These are the usual rules
   of subtitle style guides and editors; players only show what the file says.
-- **Transcoded files** (HLS): FileFin's MPEG-TS segments start their timestamps at 1.4 s (ffmpeg's
-  mux delay), while the playlist counts from 0. VLC lays a sidecar's cues on the stream's
-  timestamps, so the cues move 1.4 s later (`ShiftVTT`). VLC also hands a sidecar's cues over
-  by the playlist's time, so on such a stream a cue can still come up to 1.4 s late (minus what
-  VLC has read ahead) and end on time; on a stream starting at 0 both clocks agree.
+- **Transcoded files** (HLS): FileFin's MPEG-TS segments start their PES timestamps at 1.4 s and
+  their PCR at 0.7 s (ffmpeg's mux delay), while the playlist counts from 0. VLC hands a
+  sidecar's cues over by the playlist's time but shows them on the stream's timestamps, so each
+  cue came up to 1.4 s late (minus what VLC had read ahead) and still ended on time: a 2 s cue
+  showed for 0.7 to 1.4 s on a Fire TV. The relay moves the segments' timestamps to the
+  playlist's time (*The relay*), as `-muxdelay 0` would have written them; then both clocks agree
+  and the cue keeps its time (1.7 to 1.9 s of 2 s measured, the rest being screenshots' grain).
+  The sidecar passes with the file's times.
 
 ## Settings
 

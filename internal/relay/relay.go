@@ -7,6 +7,11 @@
 // relay rewrites it under the ticket, or VLC would ask tvcast for a path without one. The
 // playlist's segment names are relative and resolve under the ticket by themselves.
 //
+// A FileFin transcode's segments reach VLC with their timestamps moved to the playlist's time
+// (shift.go): the amounts are read once per ticket, from the first whole segment the TV asks for
+// and where the playlist puts it, and then hold for every segment of that play (FileFin's
+// restarts after a seek keep its offset).
+//
 // The relay also notes two things about each ticket's stream for the play session (Info): the
 // length of an HLS file, the sum of its playlist's #EXTINF (FileFin lists every segment up front),
 // and whether a direct file was last read through to its last byte, which is how VLC's natural
@@ -17,14 +22,17 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -50,9 +58,13 @@ type ticket struct {
 	maxHeight int      // a web video: the HLS master is cut to H.264 variants up to this
 	shift     bool     // a web video: segments' timestamps are moved by Shift (shift.go)
 
-	length int64  // ms, from the HLS playlist; 0 = not seen
-	reads  uint64 // responses begun, so only the latest one sets eof
-	eof    bool   // the latest response of the file went through to its last byte
+	starts map[string]int64 // FileFin HLS: each segment's start in its playlist, 90 kHz
+	moved  bool             // FileFin HLS: the timestamp amounts below were read
+	pesBy  int64            // ... added to every segment's PES timestamps, 90 kHz (0: left alone)
+	pcrBy  int64            // ... added to every segment's PCR
+	length int64            // ms, from the HLS playlist; 0 = not seen
+	reads  uint64           // responses begun, so only the latest one sets eof
+	eof    bool             // the latest response of the file went through to its last byte
 
 	fetched bool   // the TV asked for the stream at least once
 	refused string // the last address asked for the stream and refused: not the TV's
@@ -265,6 +277,15 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if req.Method == http.MethodHead {
 		return
 	}
+	var body io.Reader = resp.Body
+	var dst io.Writer = w
+	var sh *shifter
+	if seg, ok := strings.CutPrefix(upath, prefix+"/hls/"); ok && strings.HasSuffix(seg, ".ts") && resp.Header.Get("Content-Encoding") == "" {
+		body, sh = r.toPlaylistTime(id, seg, resp, w)
+		if sh != nil {
+			dst = sh
+		}
+	}
 	// The direct file: does this response run to the file's last byte, and is it the latest one?
 	toEnd, seq := false, uint64(0)
 	if upath == prefix && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent) {
@@ -272,7 +293,10 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		r.note(id, func(t *ticket) { t.reads++; seq = t.reads; t.eof = false })
 	}
 	// Copy straight through; http's own 4 KiB writer buffer is all the buffering there is.
-	_, err = io.Copy(w, resp.Body)
+	_, err = io.Copy(dst, body)
+	if sh != nil && err == nil {
+		err = sh.Flush()
+	}
 	if err != nil && req.Context().Err() == nil {
 		r.log.Debug("relay: copy ended", "path", upath, "err", err)
 	}
@@ -315,6 +339,87 @@ func (r *Relay) playlist(w http.ResponseWriter, resp *http.Response, id, upath s
 		r.note(id, func(t *ticket) { t.length = ms })
 		r.log.Debug("relay: playlist length", "path", upath, "ms", ms)
 	}
+	if starts := SegmentStarts(string(body)); len(starts) > 0 {
+		r.note(id, func(t *ticket) { t.starts = starts })
+	}
+}
+
+// tsHead is how much of the first segment is read to find where its timestamps start.
+const tsHead = 64 << 10
+
+// toPlaylistTime returns what to copy of FileFin segment seg and the shifter that moves its
+// timestamps to the playlist's time; no shifter when they are there already or cannot be told.
+func (r *Relay) toPlaylistTime(id, seg string, resp *http.Response, w io.Writer) (io.Reader, *shifter) {
+	start := int64(0)
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusPartialContent:
+		s, ok := rangeStart(resp.Header.Get("Content-Range"))
+		if !ok {
+			return resp.Body, nil
+		}
+		start = s
+	default:
+		return resp.Body, nil
+	}
+	var body io.Reader = resp.Body
+	t, ok := r.lookup(id)
+	if !ok {
+		return body, nil
+	}
+	if !t.moved {
+		at, known := t.starts[seg]
+		if start != 0 || !known {
+			return body, nil // read only from a whole segment the playlist named
+		}
+		head := make([]byte, tsHead)
+		n, _ := io.ReadFull(resp.Body, head)
+		head = head[:n]
+		body = io.MultiReader(bytes.NewReader(head), resp.Body)
+		var pesBy, pcrBy int64
+		if pes, pcr, ok := tsStart(head); ok && pes > at && pcr >= at {
+			pesBy, pcrBy = at-pes, at-min(pes, pcr)
+		}
+		r.note(id, func(t *ticket) {
+			if !t.moved {
+				t.moved, t.pesBy, t.pcrBy = true, pesBy, pcrBy
+			}
+		})
+		if t, ok = r.lookup(id); !ok {
+			return body, nil
+		}
+		r.log.Info("relay: the stream's timestamps against its playlist", "segment", seg,
+			"pes_ms", -t.pesBy/90, "pcr_ms", -t.pcrBy/90, "moved", t.pesBy != 0)
+	}
+	if t.pesBy == 0 && t.pcrBy == 0 {
+		return body, nil
+	}
+	return body, newShifter(w, start, t.pesBy, t.pcrBy)
+}
+
+// SegmentStarts maps each segment a media playlist names (by its file name) to where it starts in
+// the playlist, in 90 kHz ticks.
+func SegmentStarts(m3u8 string) map[string]int64 {
+	starts := map[string]int64{}
+	var at, dur float64
+	next := false
+	for _, l := range strings.Split(m3u8, "\n") {
+		l = strings.TrimSpace(l)
+		switch {
+		case strings.HasPrefix(l, "#EXTINF:"):
+			v, _, _ := strings.Cut(strings.TrimPrefix(l, "#EXTINF:"), ",")
+			if f, err := strconv.ParseFloat(v, 64); err == nil && f >= 0 {
+				dur, next = f, true
+			}
+		case l == "" || strings.HasPrefix(l, "#"):
+		case next:
+			name, _, _ := strings.Cut(l, "?")
+			starts[path.Base(name)] = int64(math.Round(at * 90000))
+			at += dur
+			next = false
+		}
+	}
+	return starts
 }
 
 // PlaylistLength is the sum of a VOD playlist's #EXTINF in ms; 0 without #EXT-X-ENDLIST (a list
