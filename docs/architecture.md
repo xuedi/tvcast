@@ -160,6 +160,16 @@ empties the folder.
   switches in place on a new URL. Not within 10 s of the last play or switch: VLC still opening
   the last one then restarts the file at 0:00. It is not a new session.
 - **A failure never stops a play**: it plays without, and the page says why.
+- **Reading time** (`LengthenVTT`, on unless `keep_cue_times`): a cue stays up half a second
+  after the speech, at least 1.2 s and long enough for 15 characters a second, at most 7 s, and
+  ends 0.12 s before the next cue starts. Its start never moves and it never gets shorter; a cue
+  overlapping the next on purpose (a sign over speech) stays as it is. These are the usual rules
+  of subtitle style guides and editors; players only show what the file says.
+- **Transcoded files** (HLS): FileFin's MPEG-TS segments start their timestamps at 1.4 s (ffmpeg's
+  mux delay), while the playlist counts from 0. VLC lays a sidecar's cues on the stream's
+  timestamps, so the cues move 1.4 s later (`ShiftVTT`). VLC also hands a sidecar's cues over
+  by the playlist's time, so on such a stream a cue can still come up to 1.4 s late (minus what
+  VLC has read ahead) and end on time; on a stream starting at 0 both clocks agree.
 
 ## Settings
 

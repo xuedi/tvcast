@@ -38,6 +38,7 @@ func (s *Server) SetConfig(c *config.Config) {
 	s.cfg = c.Clone()
 	if s.Player != nil {
 		s.Player.Set(c.PublicURL, c.DryRun)
+		s.Player.SetKeepCueTimes(c.KeepCueTimes)
 	}
 }
 
@@ -120,21 +121,24 @@ type settingsForm struct {
 	Token                   string
 	YTDLP                   string
 	YouTubeMax              int
+	Lengthen                bool // short subtitles get more time to read
 }
 
 func formOf(c *config.Config) settingsForm {
 	src := c.Source()
 	return settingsForm{PublicURL: c.PublicURL, TV: c.TV, ADB: c.ADB, VLC: c.VLCComponent, DryRun: c.DryRun,
-		SourceName: src.Name, SourceURL: src.URL, YTDLP: c.YTDLP, YouTubeMax: c.YouTubeHeight()}
+		SourceName: src.Name, SourceURL: src.URL, YTDLP: c.YTDLP, YouTubeMax: c.YouTubeHeight(),
+		Lengthen: !c.KeepCueTimes}
 }
 
 // boxes: which fields each form carries.
 var boxes = map[string][]string{
-	"tv":       {"public_url", "tv", "adb", "vlc_component", "dry_run"},
-	"filefin":  {"source_name", "source_url", "source_token"},
-	"all":      {"public_url", "tv", "adb", "vlc_component", "dry_run", "source_name", "source_url", "source_token"},
-	"channels": {"channels"},
-	"youtube":  {"ytdlp", "youtube_max"},
+	"tv":        {"public_url", "tv", "adb", "vlc_component", "dry_run"},
+	"filefin":   {"source_name", "source_url", "source_token"},
+	"all":       {"public_url", "tv", "adb", "vlc_component", "dry_run", "source_name", "source_url", "source_token"},
+	"channels":  {"channels"},
+	"youtube":   {"ytdlp", "youtube_max"},
+	"subtitles": {"lengthen"},
 }
 
 // fromForm puts the posted fields of box onto c (a copy of old) and returns the form as sent
@@ -156,6 +160,10 @@ func fromForm(c, old *config.Config, r *http.Request, box string) (settingsForm,
 	if slices.Contains(boxes[box], "tv") {
 		f.PublicURL, f.TV, f.ADB, f.VLC, f.DryRun = v("public_url"), v("tv"), v("adb"), v("vlc_component"), r.PostFormValue("dry_run") == "1"
 		c.PublicURL, c.TV, c.ADB, c.VLCComponent, c.DryRun = f.PublicURL, f.TV, f.ADB, f.VLC, f.DryRun
+	}
+	if slices.Contains(boxes[box], "lengthen") {
+		f.Lengthen = r.PostFormValue("lengthen") == "1"
+		c.KeepCueTimes = !f.Lengthen
 	}
 	if slices.Contains(boxes[box], "ytdlp") {
 		f.YTDLP = v("ytdlp")
@@ -307,6 +315,7 @@ func changed(a, b *config.Config) []string {
 	add("channels", !slices.Equal(a.Channels, b.Channels))
 	add("ytdlp", a.YTDLP != b.YTDLP)
 	add("youtube_max", a.YouTubeHeight() != b.YouTubeHeight())
+	add("keep_cue_times", a.KeepCueTimes != b.KeepCueTimes)
 	return out
 }
 

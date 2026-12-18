@@ -40,7 +40,7 @@ internet in your router and everything still works.
 - **Episodes in a row.** Next episode on the remote, and "then the next episodes by themselves",
   up to three, only after an episode ended by itself.
 - **Subtitles.** FileFin's sidecars in the language FileFin remembers for the item, switched in
-  place while playing.
+  place while playing; short ones get a little more time to read.
 - **Live TV.** Add a channel as a title and a stream URL (HLS or a plain stream); tvcast relays
   it to the TV, rewriting the playlists so the TV still talks only to tvcast. A preset button
   adds the German public channels in one go.

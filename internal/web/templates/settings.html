@@ -30,6 +30,10 @@
 <form action="settings" method="post" id="youtube">
   <input type="hidden" name="box" value="youtube">
   {{template "ytbox" $}}
+</form>
+<form action="settings" method="post" id="subtitles">
+  <input type="hidden" name="box" value="subtitles">
+  {{template "subbox" $}}
 </form>{{end}}
 
 <section class="box server">
@@ -152,6 +156,15 @@
     {{if not $s.First}}<button>Save</button>{{end}}
     <button formaction="verify" name="verify" value="filefin" class="second">Verify FileFin</button>
   </div>
+</fieldset>{{end}}
+
+{{define "subbox"}}{{$s := .Set}}<fieldset class="box">
+  <legend>Subtitles</legend>
+  <label class="check"><input type="checkbox" name="lengthen" value="1"{{if $s.Form.Lengthen}} checked{{end}}> Give short subtitles more time to read</label>
+  <span class="help">A subtitle stays up half a second after the speech, at least 1.2 seconds and long enough for 15
+  characters a second, at most 7 seconds, and always ends before the next one starts; it never starts later or gets
+  shorter. Off: the subtitle file's own times. Takes effect at the next play or subtitle switch.</span>
+  <div class="actions"><button>Save</button></div>
 </fieldset>{{end}}
 
 {{define "ytbox"}}{{$s := .Set}}<fieldset class="box">

@@ -259,3 +259,22 @@ func TestSettingsRefuseCrossOrigin(t *testing.T) {
 		t.Error("saved")
 	}
 }
+
+func TestSubtitleReadingSetting(t *testing.T) {
+	r := rig(t, complete())
+	if body := get(r.h, "/settings").Body.String(); !strings.Contains(body, `name="lengthen" value="1" checked`) {
+		t.Fatalf("lengthening is not on by default:\n%s", body)
+	}
+	if w := post(r.h, "/settings", url.Values{"box": {"subtitles"}}); w.Code != http.StatusSeeOther || !r.s.Player.KeepCueTimes() {
+		t.Fatalf("off: %d, keep=%v", w.Code, r.s.Player.KeepCueTimes())
+	}
+	if saved, _, err := config.Load(r.path); err != nil || !saved.KeepCueTimes || saved.Source().Token != "ffpat_stored" {
+		t.Errorf("saved %+v %v", saved, err)
+	}
+	if w := post(r.h, "/settings", url.Values{"box": {"subtitles"}, "lengthen": {"1"}}); w.Code != http.StatusSeeOther || r.s.Player.KeepCueTimes() {
+		t.Fatalf("on again: %d, keep=%v", w.Code, r.s.Player.KeepCueTimes())
+	}
+	if saved, _, _ := config.Load(r.path); saved.KeepCueTimes {
+		t.Error("on is the default and is not written")
+	}
+}

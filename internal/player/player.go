@@ -68,6 +68,7 @@ type Player struct {
 	mu        sync.Mutex
 	publicURL string    // how the TV reaches tvcast, no trailing slash
 	dryRun    bool      // store no subtitle language in FileFin
+	keepTimes bool      // subtitles keep their cue times, not lengthened for reading
 	changed   time.Time // the last play or subtitle switch sent to VLC
 }
 
@@ -89,6 +90,21 @@ func (p *Player) Set(publicURL string, dryRun bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.publicURL, p.dryRun = strings.TrimSuffix(publicURL, "/"), dryRun
+}
+
+// SetKeepCueTimes: true passes subtitles with the cue times they have; false (the default) gives
+// short cues more time to read (LengthenVTT).
+func (p *Player) SetKeepCueTimes(keep bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.keepTimes = keep
+}
+
+// KeepCueTimes is what SetKeepCueTimes gave.
+func (p *Player) KeepCueTimes() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.keepTimes
 }
 
 // Settings are the address for the TV and the dry run, as Set gave them.

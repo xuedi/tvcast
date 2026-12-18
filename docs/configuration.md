@@ -53,6 +53,7 @@ used. **Save and start** completes the setup.
 | `channels` | none | Live channels: `title` and `url` each, in the order of the Live page. See [live-channels.md](live-channels.md). |
 | `ytdlp` | none (YouTube off) | The yt-dlp program that finds YouTube videos' streams: `yt-dlp` from the `PATH`, or a full path. See [youtube.md](youtube.md). |
 | `youtube_max` | `1080` | The highest YouTube quality, `1080`, `720` or `480` (the shorter side of the picture). |
+| `keep_cue_times` | `false` | `true` passes subtitles with the cue times of the file. By default short cues get more time to read, as far as the next cue allows ([architecture.md](architecture.md#subtitles)). |
 
 ## The Settings page
 

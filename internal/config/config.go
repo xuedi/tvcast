@@ -66,6 +66,9 @@ type Config struct {
 	YTDLP string `json:"ytdlp,omitempty"`
 	// YouTubeMax is the highest YouTube quality, 480, 720 or 1080 (0 = 1080).
 	YouTubeMax int `json:"youtube_max,omitempty"`
+	// KeepCueTimes passes subtitles with their own cue times; by default short cues get more time
+	// to read, as far as the next cue allows.
+	KeepCueTimes bool `json:"keep_cue_times,omitempty"`
 }
 
 // YouTubeQualities are the values YouTubeMax may have.
