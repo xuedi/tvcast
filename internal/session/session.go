@@ -58,8 +58,9 @@ type Session struct {
 	SubName string // its name on the page ("English")
 	SubOn   bool   // a sidecar in Lang went to VLC with this play
 
-	Live bool // a live channel: nothing is reported to FileFin, there is no next episode
-	Web  bool // a video from the web (YouTube): seekable, but reported to nobody, no next episode
+	Live   bool   // a live channel: nothing is reported to FileFin, there is no next episode
+	Stream string // a live channel's stream URL, to start it again with another audio track
+	Web    bool   // a video from the web (YouTube): seekable, but reported to nobody, no next episode
 
 	Autoplay int // episodes still to start by themselves after this one (0 = off)
 	Chain    int // episodes started by themselves so far in this row
@@ -90,7 +91,7 @@ const (
 	StartWait   = time.Minute      // for VLC to show the title
 	LostAfter   = 10 * time.Minute // of the TV not answering
 	AutoplayMax = 3                // episodes in a row without a press
-	SwitchWait  = 15 * time.Second // after a subtitle switch, for VLC to show the session again
+	SwitchWait  = 15 * time.Second // after a switch, for VLC to show the session again
 )
 
 // Status is what the page shows: the session being followed, or the last one.
@@ -147,7 +148,7 @@ type watch struct {
 	final     tv.State      // Replace's reading, set before quit is closed
 	finalErr  error
 	stopAsked atomic.Bool // Stop pressed on tvcast's page: never a natural end
-	switched  time.Time   // the last subtitle switch; with s's Ticket and subtitle, under Manager.mu
+	switched  time.Time   // the last switch; with s's Ticket and subtitle, under Manager.mu
 
 	seen     bool     // VLC has shown this session's title playing or paused
 	last     tv.State // the last reading of it while it played or was paused
@@ -213,9 +214,9 @@ func (m *Manager) StopAsked() {
 	}
 }
 
-// Switch notes a subtitle switch of the session being followed: VLC plays the same file on
-// ticket at its position, with the subtitle in lang (on: a sidecar went with it). The session
-// goes on; false when there is none (in a dry run, the last one not followed).
+// Switch notes a switch of the subtitle, or of a live channel's audio track, in the session being
+// followed: VLC plays the same stream on ticket, with the subtitle in lang (on: a sidecar went
+// with it). The session goes on; false when there is none (in a dry run, the last one not followed).
 func (m *Manager) Switch(ticket, lang, name string, on bool) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -233,7 +234,7 @@ func (m *Manager) Switch(ticket, lang, name string, on bool) bool {
 	}
 	w.s.Ticket, w.s.Lang, w.s.SubName, w.s.SubOn = ticket, lang, name, on
 	w.switched = m.clock()
-	m.Log.Info("session: subtitle switched", "media", w.s.Media, "title", w.s.Sent, "lang", lang, "on", on)
+	m.Log.Info("session: switched", "media", w.s.Media, "title", w.s.Sent, "lang", lang, "on", on)
 	return true
 }
 
@@ -300,7 +301,7 @@ func (m *Manager) observe(w *watch, st tv.State, err error, now time.Time) bool 
 	ours := st.Title == w.s.Sent
 
 	if _, sw := m.sess(w); w.seen && !(ours && st.Active()) && now.Sub(sw) < SwitchWait {
-		return false // VLC loads the new ticket of a subtitle switch
+		return false // VLC loads the new ticket of a switch
 	}
 
 	if !w.seen {

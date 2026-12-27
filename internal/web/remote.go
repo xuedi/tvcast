@@ -134,6 +134,7 @@ func (s *Server) remote(w http.ResponseWriter, r *http.Request) {
 		v.BackYouTube = true
 	} else if ok && ss.Live {
 		v.BackLive = true
+		v.Tracks, v.Track = s.Player.AudioTracks(ss)
 	} else if ok {
 		v.Back = &back{ID: ss.Media, Title: ss.Title}
 		v.Next = ss.Next

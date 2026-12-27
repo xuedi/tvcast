@@ -8,8 +8,10 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/xuedi/tvcast/internal/config"
+	"github.com/xuedi/tvcast/internal/player"
 	"github.com/xuedi/tvcast/internal/tv"
 )
 
@@ -246,5 +248,48 @@ func TestPresetButton(t *testing.T) {
 	r2 := rig(t, complete())
 	if body := get(r2.h, "/settings").Body.String(); !strings.Contains(body, "+ German public TV (ARD, ZDF, arte, regional)</button>") {
 		t.Error("fresh list: button text")
+	}
+}
+
+func TestSwitchAudio(t *testing.T) {
+	defer func(g time.Duration) { player.SwitchGap = g }(player.SwitchGap)
+	r := rig(t, withChannels())
+	to := func(track string) int { return fetchPost(r.h, "/audio", url.Values{"audio": {track}}).Code }
+	if c := to("TV Ton"); c != http.StatusConflict {
+		t.Errorf("nothing playing: %d", c)
+	}
+	post(r.h, "/play", url.Values{"channel": {"1"}})
+	r.tv.state = tv.State{VLC: 3, Title: "ZDF"}
+	if b := get(r.h, "/remote").Body.String(); strings.Contains(b, `name="audio"`) {
+		t.Error("a select without tracks")
+	}
+	r.tk.tracks, r.tk.playing = []string{"TV Ton", "Audio-Deskription"}, "TV Ton"
+	b := get(r.h, "/remote").Body.String()
+	for _, want := range []string{`<select name="audio" data-send>`, `<option value="TV Ton" selected>`, `<option value="Audio-Deskription">`} {
+		if !strings.Contains(b, want) {
+			t.Errorf("remote page: no %q in\n%s", want, b)
+		}
+	}
+	if c := to("Audio-Deskription"); c != http.StatusConflict || r.tv.plays != 1 {
+		t.Errorf("right after the play: %d, plays %d", c, r.tv.plays)
+	}
+	player.SwitchGap = 0
+	if c := to("TV Ton"); c != http.StatusNoContent || r.tv.plays != 1 {
+		t.Errorf("the track that plays: %d, plays %d", c, r.tv.plays)
+	}
+	if c := to("Klingonisch"); c < 400 || r.tv.plays != 1 {
+		t.Errorf("no such track: %d, plays %d", c, r.tv.plays)
+	}
+	if c := to("Audio-Deskription"); c != http.StatusNoContent {
+		t.Fatalf("switch: %d", c)
+	}
+	if !strings.Contains(r.tv.url, "/s/LIVE2/u/https/zdf.example/") || r.tv.title != "ZDF" || r.tk.playing != "Audio-Deskription" ||
+		strings.Join(r.tk.kept, ",") != "LIVE2" || len(r.ss.starts) != 1 || r.ss.status.Ticket != "LIVE2" {
+		t.Errorf("tv %+v, tickets %+v, session %+v", r.tv, r.tk, r.ss.status)
+	}
+	// a switch the TV refuses keeps the old ticket
+	r.tv.err = errors.New("no answer")
+	if c := to("TV Ton"); c < 400 || r.tk.kept[len(r.tk.kept)-1] != "LIVE2" {
+		t.Errorf("failed switch: %d, kept %v", c, r.tk.kept)
 	}
 }

@@ -120,7 +120,7 @@ func host(s *httptest.Server) string { return strings.TrimPrefix(s.URL, "http://
 func TestLiveStreamThroughTheRelay(t *testing.T) {
 	a, b := cdn(t)
 	r := newRelay(nil)
-	id, p, err := r.IssueLive(a.URL + "/live/master.m3u8")
+	id, p, err := r.IssueLive(a.URL+"/live/master.m3u8", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestLiveStreamThroughTheRelay(t *testing.T) {
 func TestLiveRedirectGoesToVLCRewritten(t *testing.T) {
 	a, b := cdn(t)
 	r := newRelay(nil)
-	id, _, _ := r.IssueLive(a.URL + "/live/master.m3u8")
+	id, _, _ := r.IssueLive(a.URL+"/live/master.m3u8", "")
 	w := liveGet(r, "/s/"+id+"/u/http/"+host(a)+"/moved.m3u8")
 	want := "/s/" + id + "/u/http/" + host(b) + "/audio/a.m3u8"
 	if w.Code != http.StatusFound || w.Header().Get("Location") != want {
@@ -214,7 +214,7 @@ func TestPublicStreamsCannotReachLocalAddresses(t *testing.T) {
 func TestIssueLiveRefusesOtherSchemes(t *testing.T) {
 	r := New(nil, slog.New(slog.DiscardHandler), nil)
 	for _, u := range []string{"ftp://x/y", "file:///etc/passwd", "not a url", "http://"} {
-		if _, _, err := r.IssueLive(u); err == nil {
+		if _, _, err := r.IssueLive(u, ""); err == nil {
 			t.Errorf("%q accepted", u)
 		}
 	}
@@ -311,7 +311,7 @@ func TestRelayTrimsLivePlaylists(t *testing.T) {
 	}))
 	defer a.Close()
 	r := newRelay(nil)
-	id, p, _ := r.IssueLive(a.URL + "/v/3.m3u8")
+	id, p, _ := r.IssueLive(a.URL+"/v/3.m3u8", "")
 	w := liveGet(r, "/s/"+id+"/"+p)
 	if n := strings.Count(w.Body.String(), "#EXTINF"); w.Code != 200 || n != 150 {
 		t.Fatalf("%d, %d segments", w.Code, n)
@@ -334,7 +334,7 @@ func TestRangedPlaylistIsFetchedWhole(t *testing.T) {
 	}))
 	defer a.Close()
 	r := newRelay(nil)
-	id, p, _ := r.IssueLive(a.URL + "/m.m3u8")
+	id, p, _ := r.IssueLive(a.URL+"/m.m3u8", "")
 	w := liveGet(r, "/s/"+id+"/"+p, "Range", "bytes=0-")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "/s/"+id+"/u/https/cdn.example/v.m3u8") {
 		t.Fatalf("%d %v %q", w.Code, w.Header(), w.Body)
@@ -343,5 +343,96 @@ func TestRangedPlaylistIsFetchedWhole(t *testing.T) {
 	w = liveGet(r, "/s/"+id+"/"+p, "Range", "bytes=5-")
 	if w.Code != http.StatusPartialContent || w.Header().Get("Content-Encoding") != "gzip" {
 		t.Errorf("ranged: %d %v", w.Code, w.Header())
+	}
+}
+
+// zdfLike has a main and a backup group, their tracks by root path; the original sound comes
+// before the description, and only the normal one says DEFAULT.
+const zdfLike = "#EXTM3U\n" +
+	`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="m",NAME="TV Ton",LANGUAGE="deu",DEFAULT=YES,URI="/m/4.m3u8"` + "\n" +
+	`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="m",NAME="Klare Sprache / Originalton",LANGUAGE="mul",URI="/m/5.m3u8"` + "\n" +
+	`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="m",NAME="Audio-Deskription",LANGUAGE="deu",URI="/m/6.m3u8"` + "\n" +
+	`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="b",NAME="TV Ton",LANGUAGE="deu",DEFAULT=YES,URI="/b/4.m3u8"` + "\n" +
+	`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="b",NAME="Klare Sprache / Originalton",LANGUAGE="mul",URI="/b/5.m3u8"` + "\n" +
+	`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="b",NAME="Audio-Deskription",LANGUAGE="deu",URI="/b/6.m3u8"` + "\n" +
+	`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="Deutsch",URI="/s/1.m3u8"` + "\n" +
+	`#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="m",SUBTITLES="s"` + "\n/m/1.m3u8\n" +
+	`#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="b",SUBTITLES="s"` + "\n/b/1.m3u8\n"
+
+func audioURIs(pl string) (uris []string) {
+	for _, l := range strings.Split(pl, "\n") {
+		if strings.Contains(l, "TYPE=AUDIO") {
+			u, _ := attr(l, "URI")
+			uris = append(uris, u)
+		}
+	}
+	return uris
+}
+
+func TestPickAudio(t *testing.T) {
+	all := []string{"TV Ton", "Klare Sprache / Originalton", "Audio-Deskription"}
+	for _, c := range []struct {
+		want, playing string
+		uris          []string
+	}{
+		{"", "TV Ton", []string{"/m/4.m3u8", "/b/4.m3u8"}},
+		{"Audio-Deskription", "Audio-Deskription", []string{"/m/6.m3u8", "/b/6.m3u8"}},
+		{"Klare Sprache / Originalton", "Klare Sprache / Originalton", []string{"/m/5.m3u8", "/b/5.m3u8"}},
+		{"gone", "TV Ton", []string{"/m/4.m3u8", "/b/4.m3u8"}},
+	} {
+		out, tracks, playing := PickAudio(zdfLike, c.want)
+		if playing != c.playing || !slices.Equal(tracks, all) || !slices.Equal(audioURIs(out), c.uris) {
+			t.Errorf("%q: playing %q, tracks %q, kept %v", c.want, playing, tracks, audioURIs(out))
+		}
+		if strings.Count(out, "DEFAULT=YES") != 2 || !strings.Contains(out, "/s/1.m3u8") || strings.Count(out, "#EXT-X-STREAM-INF") != 2 {
+			t.Errorf("%q:\n%s", c.want, out)
+		}
+	}
+
+	head, foot := "#EXTM3U\n", "#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO=\"a\"\nv.m3u8\n"
+	media := func(name, rest string) string {
+		return `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="` + name + `",` + rest + "\n"
+	}
+	// two defaults: the first; a description that is first or the default is not the normal sound
+	for _, c := range []struct{ name, tracks, playing string }{
+		{"two defaults", media("Deutsch", "DEFAULT=YES") + media("Klare Sprache", "DEFAULT=YES"), "Deutsch"},
+		{"description first", media("Audiodescription", "DEFAULT=NO") + media("Deutsch", "DEFAULT=NO"), "Deutsch"},
+		{"description default", media("AD", `CHARACTERISTICS="public.accessibility.describes-video",DEFAULT=YES`) + media("Deutsch", "DEFAULT=NO"), "Deutsch"},
+		{"only a description", media("Audiodeskription", "DEFAULT=NO"), "Audiodeskription"},
+	} {
+		if _, _, playing := PickAudio(head+c.tracks+foot, ""); playing != c.playing {
+			t.Errorf("%s: %q", c.name, playing)
+		}
+	}
+	if out, _, _ := PickAudio(head+media("Deutsch", "AUTOSELECT=YES,DEFAULT=YES")+media("Klar", "AUTOSELECT=NO,DEFAULT=NO")+foot, "Klar"); !strings.Contains(out, "AUTOSELECT=YES,DEFAULT=YES") || strings.Contains(out, "Deutsch") {
+		t.Errorf("not selectable:\n%s", out)
+	}
+	for _, pl := range []string{head + "#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n", head + "#EXTINF:2,\n1.ts\n"} {
+		if out, tracks, playing := PickAudio(pl, ""); out != pl || tracks != nil || playing != "" {
+			t.Errorf("changed %q", pl)
+		}
+	}
+}
+
+func TestLiveAudioThroughTheRelay(t *testing.T) {
+	a := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+		io.WriteString(w, zdfLike)
+	}))
+	defer a.Close()
+	r := New(nil, slog.New(slog.DiscardHandler), nil)
+	id, p, err := r.IssueLive(a.URL+"/master.m3u8", "Audio-Deskription")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tracks, _ := r.Audio(id); tracks != nil {
+		t.Errorf("tracks before the playlist: %v", tracks)
+	}
+	body := liveGet(r, "/s/"+id+"/"+p).Body.String()
+	if !strings.Contains(body, "/m/6.m3u8") || strings.Contains(body, "/m/4.m3u8") {
+		t.Errorf("playlist:\n%s", body)
+	}
+	if tracks, playing := r.Audio(id); len(tracks) != 3 || playing != "Audio-Deskription" {
+		t.Errorf("tracks %v playing %q", tracks, playing)
 	}
 }

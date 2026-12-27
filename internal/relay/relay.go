@@ -53,6 +53,9 @@ type ticket struct {
 	live    bool            // a live channel or a web video (live.go), not a FileFin file
 	private bool            // the channel's own host is local: its stream may be
 	hosts   map[string]bool // live: the origins it may pass; read and grown under Relay.mu
+	audio   string          // a live channel: the audio track asked for, "" = the normal one
+	tracks  []string        // ... the audio tracks its master playlist names
+	playing string          // ... the one VLC got
 
 	domains   []string // a web video: only hosts under these may be passed
 	maxHeight int      // a web video: the HLS master is cut to H.264 variants up to this

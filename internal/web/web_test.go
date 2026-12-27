@@ -114,6 +114,8 @@ type fakeTickets struct {
 	issued, revoked int
 	kept            []string
 	live            []string // channel URLs given IssueLive
+	tracks          []string // what Audio answers
+	playing         string
 	videos          []string // "url max domains" given IssueVideo
 }
 
@@ -122,13 +124,19 @@ func (f *fakeTickets) IssueVideo(u string, max int, domains []string) (string, s
 	return "VIDEO", "u/https/" + strings.TrimPrefix(u, "https://"), nil
 }
 
-func (f *fakeTickets) IssueLive(u string) (string, string, error) {
+func (f *fakeTickets) IssueLive(u, audio string) (string, string, error) {
 	f.live = append(f.live, u)
+	f.playing = audio
 	if strings.HasPrefix(u, "ftp:") {
 		return "", "", fmt.Errorf("not an http(s) stream URL: %q", u)
 	}
+	if len(f.live) > 1 {
+		return fmt.Sprintf("LIVE%d", len(f.live)), "u/https/" + strings.TrimPrefix(u, "https://"), nil
+	}
 	return "LIVE", "u/https/" + strings.TrimPrefix(u, "https://"), nil
 }
+
+func (f *fakeTickets) Audio(string) ([]string, string) { return f.tracks, f.playing }
 
 func (f *fakeTickets) Issue(string, int) string {
 	f.issued++

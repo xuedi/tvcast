@@ -128,6 +128,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /volume", s.volume)
 	mux.HandleFunc("POST /next", s.next)
 	mux.HandleFunc("POST /subtitle", s.subtitle)
+	mux.HandleFunc("POST /audio", s.audio)
 	mux.HandleFunc("GET /now", s.now)
 	mux.HandleFunc("GET /remote", s.remote)
 	mux.HandleFunc("GET /live", s.live)
@@ -173,6 +174,8 @@ type view struct {
 
 	Channels []config.Channel // the Live page
 	LiveNow  bool             // a live channel plays: no seek buttons
+	Tracks   []string         // the Audio select: a live channel's tracks; under two = no select
+	Track    string           // its value: the track that plays
 	BackLive bool             // the remote page links back to the Live page
 
 	YouTube     bool // the navbar's YouTube link: YouTube is on
@@ -219,7 +222,7 @@ func answerScript(w http.ResponseWriter, err error) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	status := http.StatusBadGateway
-	if errors.Is(err, tv.ErrNothingPlaying) || errors.Is(err, player.ErrNoNext) || errors.Is(err, player.ErrTooSoon) || errors.Is(err, errLive) {
+	if errors.Is(err, tv.ErrNothingPlaying) || errors.Is(err, player.ErrNoNext) || errors.Is(err, player.ErrTooSoon) || errors.Is(err, player.ErrNoTrack) || errors.Is(err, errLive) {
 		status = http.StatusConflict
 	}
 	w.WriteHeader(status)

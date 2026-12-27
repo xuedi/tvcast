@@ -32,6 +32,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -42,9 +43,25 @@ import (
 const LivePrefix = "u/"
 
 // IssueLive makes a ticket for the stream at channelURL and returns its id and the path under it
-// VLC plays (the channel URL mirrored, LivePrefix…).
-func (r *Relay) IssueLive(channelURL string) (string, string, error) {
-	return r.issueMirror(channelURL, nil, 0)
+// VLC plays (the channel URL mirrored, LivePrefix…). VLC gets one of the channel's audio tracks:
+// the one named audio, or the normal one when audio is "" or the channel has none of that name.
+func (r *Relay) IssueLive(channelURL, audio string) (string, string, error) {
+	id, p, err := r.issueMirror(channelURL, nil, 0)
+	if err == nil {
+		r.note(id, func(t *ticket) { t.audio = audio })
+	}
+	return id, p, err
+}
+
+// Audio is the audio tracks live ticket id's channel offers, by the broadcaster's names, and the
+// one VLC got. None before VLC has asked for the playlist, or when it names no tracks.
+func (r *Relay) Audio(id string) (tracks []string, playing string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if t, ok := r.tickets[id]; ok {
+		return t.tracks, t.playing
+	}
+	return nil, ""
 }
 
 // IssueVideo makes a ticket like IssueLive for a video from the web (YouTube, found by yt-dlp):
@@ -257,6 +274,12 @@ func (r *Relay) serveLive(w http.ResponseWriter, req *http.Request, id string, t
 			pl := string(b)
 			if t.maxHeight > 0 {
 				pl = FilterMaster(pl, t.maxHeight)
+			} else if t.domains == nil {
+				var tracks []string
+				var playing string
+				if pl, tracks, playing = PickAudio(pl, t.audio); len(tracks) > 0 {
+					r.note(id, func(t *ticket) { t.tracks, t.playing = tracks, playing })
+				}
 			}
 			if ms := PlaylistLength(pl); ms > 0 { // a recording: its length, for the session
 				r.note(id, func(t *ticket) { t.length = max(t.length, ms) })
@@ -339,7 +362,7 @@ func FilterMaster(pl string, maxHeight int) string {
 		return pl
 	}
 	lines := strings.SplitAfter(pl, "\n")
-	audio := chooseAudio(lines)
+	audio := chooseAudio(lines, rankOriginal)
 	var b strings.Builder
 	kept, skipURI := 0, false
 	for i, line := range lines {
@@ -374,6 +397,63 @@ func FilterMaster(pl string, maxHeight int) string {
 	return b.String()
 }
 
+// PickAudio cuts a live channel's HLS master playlist to one audio track per group, marked
+// DEFAULT=YES: the one named want, else the normal one (the first default that is no audio
+// description, else the first that is none). Given several, VLC may play any of them, the audio
+// description too. It returns the names of all tracks and of the one kept; a playlist without
+// audio tracks comes back unchanged.
+func PickAudio(pl, want string) (out string, tracks []string, playing string) {
+	if !strings.Contains(pl, "#EXT-X-STREAM-INF") {
+		return pl, nil, ""
+	}
+	lines := strings.SplitAfter(pl, "\n")
+	pick := chooseAudio(lines, func(tag string) int {
+		name, _ := attr(tag, "NAME")
+		dflt, _ := attr(tag, "DEFAULT")
+		switch {
+		case want != "" && name == want:
+			return 4
+		case describes(tag):
+			return 1
+		case dflt == "YES":
+			return 3
+		}
+		return 2
+	})
+	var b strings.Builder
+	for i, line := range lines {
+		l := strings.TrimSpace(line)
+		if strings.HasPrefix(l, "#EXT-X-MEDIA:") {
+			if group, ok := audioGroup(l); ok {
+				name, _ := attr(l, "NAME")
+				if name != "" && !slices.Contains(tracks, name) {
+					tracks = append(tracks, name)
+				}
+				if pick[group] != i {
+					continue
+				}
+				if playing == "" {
+					playing = name
+				}
+				line = markDefault(l) + line[len(strings.TrimRight(line, "\r\n")):]
+			}
+		}
+		b.WriteString(line)
+	}
+	return b.String(), tracks, playing
+}
+
+// describes: an audio description track, by its CHARACTERISTICS or, as not every broadcaster sets
+// them, its NAME ("Audiodeskription", "Audio-Deskription", "Audio description").
+func describes(tag string) bool {
+	if c, _ := attr(tag, "CHARACTERISTICS"); strings.Contains(c, "describes-video") {
+		return true
+	}
+	name, _ := attr(tag, "NAME")
+	name = strings.NewReplacer("-", "", " ", "").Replace(strings.ToLower(name))
+	return strings.Contains(name, "audiodes") || strings.Contains(name, "descripti")
+}
+
 // audioGroup is the GROUP-ID of an EXT-X-MEDIA line of TYPE=AUDIO.
 func audioGroup(tag string) (string, bool) {
 	if t, _ := attr(tag, "TYPE"); t != "AUDIO" {
@@ -382,10 +462,20 @@ func audioGroup(tag string) (string, bool) {
 	return attr(tag, "GROUP-ID")
 }
 
-// chooseAudio is, for each audio group, the line index of the rendition to keep: the original
-// language, else the DEFAULT=YES one, else the first.
-func chooseAudio(lines []string) map[string]int {
-	const first, dflt, original = 1, 2, 3
+// rankOriginal prefers the original language, then the DEFAULT=YES rendition.
+func rankOriginal(tag string) int {
+	if originalAudio(tag) {
+		return 3
+	}
+	if v, _ := attr(tag, "DEFAULT"); v == "YES" {
+		return 2
+	}
+	return 1
+}
+
+// chooseAudio is, for each audio group, the line index of the rendition to keep: the one rankOf
+// gives the highest rank (from 1), the first of equals.
+func chooseAudio(lines []string, rankOf func(tag string) int) map[string]int {
 	pick, rank := map[string]int{}, map[string]int{}
 	for i, line := range lines {
 		l := strings.TrimSpace(line)
@@ -396,14 +486,7 @@ func chooseAudio(lines []string) map[string]int {
 		if !ok {
 			continue
 		}
-		r := first
-		if v, _ := attr(l, "DEFAULT"); v == "YES" {
-			r = dflt
-		}
-		if originalAudio(l) {
-			r = original
-		}
-		if r > rank[group] {
+		if r := rankOf(l); r > rank[group] {
 			pick[group], rank[group] = i, r
 		}
 	}
@@ -427,15 +510,20 @@ func originalAudio(tag string) bool {
 	return strings.HasSuffix(strings.ToLower(name), "original")
 }
 
-// markDefault sets DEFAULT=YES on a tag line.
+// markDefault sets DEFAULT=YES on a tag line, and AUTOSELECT=YES where it says NO (a default must
+// be selectable).
 func markDefault(tag string) string {
+	tag = autoselectNo.ReplaceAllString(tag, "${1}AUTOSELECT=YES")
 	if _, ok := attr(tag, "DEFAULT"); !ok {
 		return tag + ",DEFAULT=YES"
 	}
 	return defaultAttr.ReplaceAllString(tag, "${1}DEFAULT=YES")
 }
 
-var defaultAttr = regexp.MustCompile(`([:,])DEFAULT=[A-Z]+`)
+var (
+	defaultAttr  = regexp.MustCompile(`([:,])DEFAULT=[A-Z]+`)
+	autoselectNo = regexp.MustCompile(`([:,])AUTOSELECT=NO`)
+)
 
 // variantFits: a variant tag's CODECS has H.264 video (or names no video codec) and its
 // RESOLUTION's shorter side is at most maxHeight.

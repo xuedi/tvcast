@@ -25,5 +25,12 @@
       {{end}}</select></label>
   <button class="second set" title="Starts the same place again with this subtitle">Set</button>
 </form>{{end}}
+{{if gt (len .Tracks) 1}}<form action="audio" method="post" class="remote subform">
+  <label class="subsel">Audio
+    <select name="audio" data-send>
+      {{range .Tracks}}<option value="{{.}}"{{if eq . $.Track}} selected{{end}}>{{.}}</option>
+      {{end}}</select></label>
+  <button class="second set" title="Starts the channel again with this sound">Set</button>
+</form>{{end}}
 </section>
 {{end}}

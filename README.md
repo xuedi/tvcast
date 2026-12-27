@@ -43,7 +43,8 @@ internet in your router and everything still works.
   place while playing; short ones get a little more time to read.
 - **Live TV.** Add a channel as a title and a stream URL (HLS or a plain stream); tvcast relays
   it to the TV, rewriting the playlists so the TV still talks only to tvcast. A preset button
-  adds the German public channels in one go.
+  adds the German public channels in one go. The remote switches between a channel's audio
+  tracks (clear speech, audio description, original language).
 - **YouTube.** Paste a link, or press the TV button that the
   [tvcast-firefox](https://github.com/xuedi/tvcast-firefox) add-on puts on YouTube's player:
   [yt-dlp](https://github.com/yt-dlp/yt-dlp) finds the stream, tvcast passes it on, the TV stays

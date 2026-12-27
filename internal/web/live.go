@@ -61,6 +61,21 @@ func (s *Server) playLive(w http.ResponseWriter, r *http.Request) {
 	redirect(w, "live?playing="+strconv.Itoa(i))
 }
 
+// audio switches the live channel that plays to its track audio= (the remote page's select): the
+// channel starts again with it.
+func (s *Server) audio(w http.ResponseWriter, r *http.Request) {
+	err := s.Player.SwitchAudio(r.Context(), r.PostFormValue("audio"))
+	if fromScript(r) {
+		answerScript(w, err)
+		return
+	}
+	if err != nil {
+		redirect(w, withError("remote", err))
+		return
+	}
+	redirect(w, "remote")
+}
+
 // postedRows are the Live channels box's rows as sent, empty ones included.
 func postedRows(r *http.Request) []config.Channel {
 	titles, urls := r.PostForm["ch_title"], r.PostForm["ch_url"]

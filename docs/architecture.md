@@ -194,7 +194,7 @@ path prefix:
 
 `/` (home rows), `/browse?id=`, `/media?id=`, `/search?q=...`, `/poster?id=&size=`,
 `POST /play` (a file, or `channel=` from Live), `POST /next`, `POST /stop`, `POST /key`,
-`POST /volume`, `POST /subtitle`, `/now` (the now-playing fragment), `/remote`, `/live`,
+`POST /volume`, `POST /subtitle`, `POST /audio`, `/now` (the now-playing fragment), `/remote`, `/live`,
 `/youtube`, `POST /youtube`, `/api/youtube` (GET, POST and its preflight, for the browser
 add-on), `/settings`, `POST /settings`, `POST /verify`, `/healthz`, `/static/`, `/s/` (the
 relay).

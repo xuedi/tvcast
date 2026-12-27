@@ -31,6 +31,13 @@ Now playing shows the title and **Live** instead of a position. Live TV has **no
 seeking**: Stop, and start the channel again from Live. Volume, Stop and TV on work as always.
 Nothing is reported to FileFin.
 
+**Audio.** Many broadcasters send several audio tracks: the normal sound, clear speech, an audio
+description, the original language. A channel always starts with its normal sound. The remote page
+has an **Audio** select with the channel's tracks, by the broadcaster's names; it is not there for a
+channel with one sound. Switching starts the channel again, a few seconds without a picture, and is
+refused in the first 10 seconds after a start. The choice holds until the channel is stopped or
+another one starts.
+
 ## How the relay plays it
 
 A live ticket is bound to the channel's URL. VLC plays the upstream **mirrored** under the ticket:
@@ -48,6 +55,11 @@ rewritten the same way.
 a millisecond or more per playlist line before the first picture (37 s for a 5400-line playlist).
 So a live media playlist reaches the TV cut to its newest segments covering **5 minutes**, with the
 sequence numbers and the last key or map carried over. The first picture then comes in 2-6 s.
+
+**One audio track.** Given several, VLC may play any of them, the audio description too. So the
+master playlist reaches it with one track per audio group: the one chosen on the remote page, else
+the first default that is no audio description, else the first that is none. A switch is a new
+ticket for the other track.
 
 **What may pass.** The relay must not become the TV's way out to anywhere:
 

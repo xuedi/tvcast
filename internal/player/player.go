@@ -42,7 +42,8 @@ type TV interface {
 // Tickets are the relay's (relay.Relay).
 type Tickets interface {
 	Issue(mediaID string, file int) string
-	IssueLive(channelURL string) (ticket, path string, err error)
+	IssueLive(channelURL, audio string) (ticket, path string, err error)
+	Audio(ticket string) (tracks []string, playing string)
 	IssueVideo(streamURL string, maxHeight int, domains []string) (ticket, path string, err error)
 	RevokeAll()
 	Keep(ticket string)
@@ -69,12 +70,13 @@ type Player struct {
 	publicURL string    // how the TV reaches tvcast, no trailing slash
 	dryRun    bool      // store no subtitle language in FileFin
 	keepTimes bool      // subtitles keep their cue times, not lengthened for reading
-	changed   time.Time // the last play or subtitle switch sent to VLC
+	changed   time.Time // the last play or switch sent to VLC
 }
 
 var (
 	ErrNoNext  = errors.New("there is no next episode")
 	ErrTooSoon = errors.New("the TV is still starting the last change")
+	ErrNoTrack = errors.New("the channel has no such audio track")
 )
 
 // SwitchGap is the least time between a play or switch and the next switch. A switch sent while
@@ -162,19 +164,15 @@ func (p *Player) stream(t string, m *filefin.Media, f filefin.File) (string, str
 }
 
 // PlayLive plays ch on the TV as a new session, ending the last one. It reports nothing to
-// FileFin and has no next episode.
+// FileFin and has no next episode. It starts with the channel's normal sound (SwitchAudio).
 func (p *Player) PlayLive(ctx context.Context, ch config.Channel) error {
 	p.Sessions.Replace(ctx)
 	p.Tickets.RevokeAll()
-	t, path, err := p.Tickets.IssueLive(ch.URL)
+	t, path, err := p.Tickets.IssueLive(ch.URL, "")
 	if err != nil {
 		return err
 	}
-	pub, _ := p.Settings()
-	stream, mime := pub+"/s/"+t+"/"+path, "video/*"
-	if pth, _, _ := strings.Cut(path, "?"); strings.HasSuffix(strings.ToLower(pth), ".m3u8") {
-		mime = "application/vnd.apple.mpegurl"
-	}
+	stream, mime := p.liveStream(t, path)
 	p.Log.Info("player: live play asked", "channel", ch.Title, "url", ch.URL)
 	p.clean(ctx) // a play without a subtitle: the last one's file goes
 	if err := p.TV.Play(ctx, stream, mime, ch.Title, 0, ""); err != nil {
@@ -182,7 +180,71 @@ func (p *Player) PlayLive(ctx context.Context, ch config.Channel) error {
 		return err
 	}
 	p.sent()
-	p.Sessions.Start(session.Session{Title: ch.Title, Label: "Live", Sent: ch.Title, Ticket: t, Live: true})
+	p.Sessions.Start(session.Session{Title: ch.Title, Label: "Live", Sent: ch.Title, Ticket: t, Live: true, Stream: ch.URL})
+	return nil
+}
+
+// liveStream is the relay URL VLC plays a live ticket's path from, and its type.
+func (p *Player) liveStream(t, path string) (string, string) {
+	pub, _ := p.Settings()
+	stream, mime := pub+"/s/"+t+"/"+path, "video/*"
+	if pth, _, _ := strings.Cut(path, "?"); strings.HasSuffix(strings.ToLower(pth), ".m3u8") {
+		mime = "application/vnd.apple.mpegurl"
+	}
+	return stream, mime
+}
+
+// AudioTracks are the audio tracks of the live channel ss plays, by the broadcaster's names, and
+// the one that plays; none for anything else.
+func (p *Player) AudioTracks(ss session.Status) (tracks []string, playing string) {
+	if !ss.Running || !ss.Live || ss.Stream == "" {
+		return nil, ""
+	}
+	return p.Tickets.Audio(ss.Ticket)
+}
+
+// SwitchAudio switches the live channel that plays to its audio track of that name: the channel
+// starts again on a new ticket.
+func (p *Player) SwitchAudio(ctx context.Context, track string) error {
+	ss, ok := p.Sessions.Status()
+	if !ok || !ss.Running {
+		return tv.ErrNothingPlaying
+	}
+	tracks, playing := p.AudioTracks(ss)
+	if !slices.Contains(tracks, track) {
+		return ErrNoTrack
+	}
+	if track == playing {
+		return nil
+	}
+	p.mu.Lock()
+	soon := time.Since(p.changed) < SwitchGap
+	p.mu.Unlock()
+	if soon {
+		return ErrTooSoon
+	}
+	st, err := p.TV.State(ctx)
+	if err != nil {
+		return err
+	}
+	if !Plays(st, ss) {
+		return tv.ErrNothingPlaying
+	}
+	t, path, err := p.Tickets.IssueLive(ss.Stream, track)
+	if err != nil {
+		return err
+	}
+	p.Log.Info("player: audio switch asked", "channel", ss.Sent, "track", track, "was", playing)
+	stream, mime := p.liveStream(t, path)
+	if err := p.TV.Play(ctx, stream, mime, ss.Sent, 0, ""); err != nil {
+		p.Tickets.Keep(ss.Ticket) // VLC still plays the old one
+		return err
+	}
+	p.Tickets.Keep(t)
+	p.sent()
+	if !p.Sessions.Switch(t, "", "", false) {
+		p.Log.Warn("player: the session ended during the switch", "channel", ss.Sent)
+	}
 	return nil
 }
 
